@@ -1,0 +1,2 @@
+import { Link } from 'react-router-dom';
+export default function NotFoundPage(){return <div style={{textAlign:'center',padding:'100px 24px',minHeight:'60vh'}}><div style={{fontSize:70,color:'var(--gold)'}}>✦</div><h1 style={{fontFamily:'var(--serif)',fontSize:52}}>404</h1><p style={{color:'var(--text-muted)',margin:'12px 0 28px'}}>This page doesn't exist. But our jewellery does!</p><Link to="/" className="btn btn-gold">Back to Home</Link></div>}

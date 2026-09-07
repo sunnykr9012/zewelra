@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: zewelra-backend
+    runtime: node
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 20
+      - key: NODE_ENV
+        value: production
+      - key: MONGO_URI
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRE
+        value: 7d
+      - key: CLIENT_URL
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: FREE_SHIPPING_THRESHOLD
+        value: 999
+      - key: STANDARD_SHIPPING_FEE
+        value: 79
+      - key: MAX_FILE_SIZE
+        value: 5242880
