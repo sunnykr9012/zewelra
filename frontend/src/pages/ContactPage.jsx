@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { inquiryAPI } from "../services/api";
+import { SITE_CONFIG, SUPPORT_PHONE_HREF } from '../config/site';
 
 export default function ContactPage() {
 
@@ -105,7 +106,7 @@ export default function ContactPage() {
 
                   <div>
                     <strong>Call Us</strong>
-                    <span>+91 98765 43210</span>
+                    <a href={SUPPORT_PHONE_HREF}>{SITE_CONFIG.supportPhone}</a>
                   </div>
 
                 </div>
@@ -118,7 +119,7 @@ export default function ContactPage() {
 
                   <div>
                     <strong>Email Us</strong>
-                    <span>hello@zewelra.com</span>
+                    <a href={`mailto:${SITE_CONFIG.supportEmail}`}>{SITE_CONFIG.supportEmail}</a>
                   </div>
 
                 </div>

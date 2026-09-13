@@ -17,11 +17,13 @@ import {
 
 import toast from 'react-hot-toast';
 import logo from '../../assets/logo.png';
+import { SITE_CONFIG, SUPPORT_PHONE_HREF } from '../../config/site';
+import { siteAPI } from '../../services/api';
 
 export default function Footer() {
   const [email, setEmail] = useState('');
 
-  const handleNewsletter = (e) => {
+  const handleNewsletter = async (e) => {
     e.preventDefault();
 
     if (!email.trim()) {
@@ -29,11 +31,13 @@ export default function Footer() {
       return;
     }
 
-    toast.success(
-      'Subscribed! Welcome to the Zewelra family ✨'
-    );
-
-    setEmail('');
+    try {
+      const { data } = await siteAPI.subscribe(email.trim());
+      toast.success(data?.message || 'Subscribed! Welcome to the Zewelra family ✨');
+      setEmail('');
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Unable to subscribe right now.');
+    }
   };
 
   return (
@@ -270,12 +274,12 @@ export default function Footer() {
 
             <p>
               <Phone size={13} />
-              +91 98765 43210
+              <a href={SUPPORT_PHONE_HREF}>{SITE_CONFIG.supportPhone}</a>
             </p>
 
             <p>
               <Mail size={13} />
-              hello@zewelra.com
+              <a href={`mailto:${SITE_CONFIG.supportEmail}`}>{SITE_CONFIG.supportEmail}</a>
             </p>
 
             <p>
@@ -285,7 +289,7 @@ export default function Footer() {
 
             <p>
               <MapPin size={13} />
-              Zewelra HQ, Mumbai, Maharashtra, India
+              India • Online Store
             </p>
 
           </div>

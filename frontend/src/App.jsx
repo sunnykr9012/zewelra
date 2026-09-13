@@ -16,6 +16,7 @@ import { Toaster } from 'react-hot-toast';
 import Navbar from './components/layout/Navbar';
 import Footer from './components/layout/Footer';
 import ProtectedRoute from './components/auth/ProtectedRoute';
+import SEOManager from './components/common/SEOManager';
 
 import ContactPage from './pages/ContactPage';
 
@@ -178,6 +179,8 @@ function App() {
       <BrowserRouter>
 
         <AuthBootstrap />
+
+        <SEOManager />
 
         <Toaster
           position="top-right"
@@ -357,6 +360,16 @@ function App() {
 
               <Route
                 path="/privacy-policy"
+                element={<SupportPages />}
+              />
+
+              <Route
+                path="/return-refund-policy"
+                element={<SupportPages />}
+              />
+
+              <Route
+                path="/terms-and-conditions"
                 element={<SupportPages />}
               />
 

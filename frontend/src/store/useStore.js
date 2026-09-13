@@ -307,18 +307,11 @@ export const useCartStore = create(
       ========================= */
 
       getShippingPrice: () => {
-        const subtotal =
-          get().getSubtotal();
-
-        /*
-         * ₹50,000 OR MORE
-         * = Free shipping
-         */
-
-        return subtotal >= 50000
+        const subtotal = get().getSubtotal();
+        return subtotal >= 999
           ? 0
           : subtotal > 0
-            ? 299
+            ? 79
             : 0;
       },
 

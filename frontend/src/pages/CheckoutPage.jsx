@@ -3,11 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import { useCartStore, useAuthStore } from '../store/useStore';
 import { orderAPI } from '../services/api';
 import toast from 'react-hot-toast';
+import { getShippingPrice } from '../config/commerce';
 
 export default function CheckoutPage() {
   const { items, clearCart } = useCartStore();
   const subtotal = items.reduce((sum, item) => sum + (Number(item.price) || 0) * Math.max(1, Number(item.qty) || 1), 0);
-  const shippingPrice = subtotal >= 50000 ? 0 : subtotal > 0 ? 299 : 0;
+  const shippingPrice = getShippingPrice(subtotal);
   const total = subtotal + shippingPrice;
   const { isAuthenticated } = useAuthStore();
   const navigate = useNavigate();
@@ -85,7 +86,7 @@ export default function CheckoutPage() {
             <input type="radio" defaultChecked style={{ accentColor: 'var(--gold)' }} />
             <div><strong style={{ fontSize: 14 }}>Cash on Delivery (COD)</strong><p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>Pay when your jewellery arrives</p></div>
           </div>
-          <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 12 }}>🔒 Razorpay integration can be added for online payments</p>
+          <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 12 }}>Secure checkout • Online payment options will be enabled after production verification</p>
         </div>
 
         {/* Summary */}

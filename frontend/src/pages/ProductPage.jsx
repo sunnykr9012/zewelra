@@ -1522,7 +1522,7 @@ export default function ProductPage() {
                   </h2>
 
                   <p>
-                    Zewelra orders are packed carefully and shipped using insured delivery services.
+                    Zewelra orders are packed carefully and shipped through trusted delivery partners.
                   </p>
 
                   <p>

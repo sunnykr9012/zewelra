@@ -1,6 +1,11 @@
 import axios from 'axios';
 
-export const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/$/, '');
+const configuredApiUrl = String(import.meta.env.VITE_API_URL || '').trim();
+if (import.meta.env.PROD && !configuredApiUrl) {
+  throw new Error('VITE_API_URL is required for a production build.');
+}
+
+export const API_BASE_URL = (configuredApiUrl || 'http://localhost:5000/api').replace(/\/$/, '');
 export const API_ORIGIN = API_BASE_URL.replace(/\/api$/, '');
 
 export const resolveAssetUrl = (value = '') => {
@@ -88,4 +93,3 @@ export const adminAPI = {
   updateNewsletter: (id, data) => api.patch(`/admin/newsletter/${id}`, data),
 };
 
-export const goldAPI = { getRate: () => api.get('/gold-rate') };

@@ -80,7 +80,7 @@ const pageContent = {
       {
         title: 'Insured Delivery',
         text:
-          'Eligible jewellery orders may be shipped using insured delivery services for additional protection during transit.',
+          'Eligible jewellery orders are shipped through trusted delivery partners with tracking when available.',
       },
       {
         title: 'Delivery Updates',
@@ -362,17 +362,22 @@ const pageContent = {
 
 export default function SupportPages() {
   const { pathname } = useLocation();
+  const normalizedPath = pathname === '/return-refund-policy'
+    ? '/returns-exchange'
+    : pathname === '/terms-and-conditions'
+      ? '/terms'
+      : pathname;
 
-  if (pathname === '/faq') {
+  if (normalizedPath === '/faq') {
     return <FAQPage />;
   }
 
-  if (pathname === '/track-order') {
+  if (normalizedPath === '/track-order') {
     return <TrackOrder />;
   }
 
   const content =
-    pageContent[pathname] ||
+    pageContent[normalizedPath] ||
     pageContent['/shipping-policy'];
 
   return <InformationPage content={content} />;

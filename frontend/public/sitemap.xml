@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>http://localhost:5173/</loc><lastmod>2026-09-11</lastmod></url>
+  <url><loc>http://localhost:5173/collections</loc><lastmod>2026-09-11</lastmod></url>
+  <url><loc>http://localhost:5173/about</loc><lastmod>2026-09-11</lastmod></url>
+  <url><loc>http://localhost:5173/contact</loc><lastmod>2026-09-11</lastmod></url>
+  <url><loc>http://localhost:5173/custom</loc><lastmod>2026-09-11</lastmod></url>
+  <url><loc>http://localhost:5173/faq</loc><lastmod>2026-09-11</lastmod></url>
+  <url><loc>http://localhost:5173/shipping-policy</loc><lastmod>2026-09-11</lastmod></url>
+  <url><loc>http://localhost:5173/returns-exchange</loc><lastmod>2026-09-11</lastmod></url>
+  <url><loc>http://localhost:5173/return-refund-policy</loc><lastmod>2026-09-11</lastmod></url>
+  <url><loc>http://localhost:5173/track-order</loc><lastmod>2026-09-11</lastmod></url>
+  <url><loc>http://localhost:5173/jewellery-care</loc><lastmod>2026-09-11</lastmod></url>
+  <url><loc>http://localhost:5173/size-guide</loc><lastmod>2026-09-11</lastmod></url>
+  <url><loc>http://localhost:5173/our-story</loc><lastmod>2026-09-11</lastmod></url>
+  <url><loc>http://localhost:5173/terms</loc><lastmod>2026-09-11</lastmod></url>
+  <url><loc>http://localhost:5173/terms-and-conditions</loc><lastmod>2026-09-11</lastmod></url>
+  <url><loc>http://localhost:5173/privacy-policy</loc><lastmod>2026-09-11</lastmod></url>
+</urlset>

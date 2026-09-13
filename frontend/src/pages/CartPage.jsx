@@ -15,6 +15,7 @@ import {
 
 import { useCartStore } from '../store/useStore';
 import SmartImage from '../components/common/SmartImage';
+import { FREE_SHIPPING_THRESHOLD, getShippingPrice } from '../config/commerce';
 
 export default function CartPage() {
   const {
@@ -38,12 +39,9 @@ export default function CartPage() {
     return sum + price * qty;
   }, 0);
 
-  const FREE_SHIPPING_LIMIT = 50000;
+  const FREE_SHIPPING_LIMIT = FREE_SHIPPING_THRESHOLD;
 
-  const shippingPrice =
-    subtotal >= FREE_SHIPPING_LIMIT
-      ? 0
-      : 299;
+  const shippingPrice = getShippingPrice(subtotal);
 
   const total =
     subtotal + shippingPrice;
@@ -202,7 +200,7 @@ export default function CartPage() {
                       You've unlocked FREE shipping!
                     </strong>
 
-                    Your order qualifies for free insured delivery.
+                    Your order qualifies for free delivery.
                   </span>
                 ) : (
                   <span>
@@ -214,7 +212,7 @@ export default function CartPage() {
                       more for FREE shipping
                     </strong>
 
-                    Free insured delivery on orders above ₹50,000.
+                    Free delivery on orders of ₹999 or more.
                   </span>
                 )}
 
@@ -361,7 +359,7 @@ export default function CartPage() {
 
                           {item?.selectedPurity && (
                             <span>
-                              Purity:{' '}
+                              Finish:{' '}
                               <strong>
                                 {item.selectedPurity}
                               </strong>
@@ -593,7 +591,7 @@ export default function CartPage() {
 
                   <Check size={15} />
 
-                  Free insured shipping applied.
+                  Free shipping applied.
 
                 </div>
 
