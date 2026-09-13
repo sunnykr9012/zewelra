@@ -16,7 +16,7 @@ const publicAssetUrl = (req, value) => {
   // Product seed images under /products are intentionally served by the frontend.
   // Admin-uploaded images under /uploads are served by this backend, so return
   // an absolute backend URL to keep Netlify + Render deployments working.
-  if (value.startsWith('/uploads/')) {
+  if (value.startsWith('/uploads/') || value.startsWith('/api/media/')) {
     const base = getPublicBaseUrl(req);
     return base ? `${base}${value}` : value;
   }

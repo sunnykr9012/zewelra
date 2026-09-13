@@ -8,7 +8,7 @@ const inquiryController = require('../controllers/inquiryController');
 const siteController = require('../controllers/siteController');
 const adminController = require('../controllers/adminController');
 const { protect, adminOnly } = require('../middleware/auth');
-const { upload } = require('../middleware/upload');
+const { upload, streamStoredImage } = require('../middleware/upload');
 
 // AUTH
 router.post('/auth/register', authController.register);
@@ -18,6 +18,9 @@ router.post('/auth/logout', authController.logout);
 router.get('/auth/me', protect, authController.getMe);
 router.put('/auth/profile', protect, authController.updateProfile);
 router.post('/auth/wishlist/:productId', protect, authController.toggleWishlist);
+
+// PERSISTENT PRODUCT MEDIA (MongoDB GridFS in production)
+router.get('/media/:id', streamStoredImage);
 
 // PRODUCTS
 router.get('/products', productController.getProducts);
@@ -58,9 +61,5 @@ router.patch('/admin/users/:id/role', protect, adminOnly, adminController.update
 router.get('/admin/newsletter', protect, adminOnly, adminController.getNewsletterSubscribers);
 router.patch('/admin/newsletter/:id', protect, adminOnly, adminController.updateNewsletterSubscriber);
 
-// GOLD RATE - replace with live provider later
-router.get('/gold-rate', (req, res) => {
-  res.json({ success: true, gold24k: 7152, gold22k: 6556, silver: 85, updatedAt: new Date() });
-});
 
 module.exports = router;

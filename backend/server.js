@@ -26,10 +26,15 @@ app.use((req, res, next) => {
   next();
 });
 
-const configuredOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
+const configuredOrigins = (process.env.CLIENT_URL || (process.env.NODE_ENV === 'production' ? '' : 'http://localhost:5173'))
   .split(',')
   .map((value) => value.trim().replace(/\/$/, ''))
   .filter(Boolean);
+
+if (process.env.NODE_ENV === 'production' && configuredOrigins.length === 0) {
+  console.error('❌ CLIENT_URL is required in production.');
+  process.exit(1);
+}
 
 app.use(cors({
   origin(origin, callback) {
@@ -54,6 +59,7 @@ app.get('/api/health', (req, res) => {
   res.json({
     success: true,
     service: 'zewelra-backend',
+    databaseReady: require('mongoose').connection.readyState === 1,
     googleConfigured: Boolean(process.env.GOOGLE_CLIENT_ID),
     environment: process.env.NODE_ENV || 'development',
     time: new Date().toISOString(),
@@ -107,6 +113,9 @@ async function start() {
   await connectDB();
   app.listen(PORT, () => {
     console.log(`🚀 Zewelra Backend running on port ${PORT}`);
+    if (process.env.NODE_ENV === 'production') {
+      console.log(`🖼️ Product image storage: ${process.env.IMAGE_STORAGE || 'gridfs'}`);
+    }
     console.log(`🌐 Allowed frontend origins: ${configuredOrigins.join(', ')}`);
   });
 }

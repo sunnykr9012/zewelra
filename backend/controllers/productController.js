@@ -1,7 +1,5 @@
 const Product = require('../models/Product');
-const { processImage } = require('../middleware/upload');
-const path = require('path');
-const fs = require('fs');
+const { processImage, deleteStoredImage } = require('../middleware/upload');
 const { normalizeProduct } = require('../utils/publicUrl');
 
 // @GET /api/products
@@ -75,8 +73,11 @@ exports.createProduct = async (req, res) => {
 // @PUT /api/admin/products/:id (Admin)
 exports.updateProduct = async (req, res) => {
   const data = JSON.parse(req.body.data || '{}');
+  const existing = await Product.findById(req.params.id);
+  if (!existing) return res.status(404).json({ success: false, message: 'Product not found' });
 
-  // Process new images if any
+  const oldImages = existing.images || [];
+
   if (req.files?.length > 0) {
     data.images = [];
     for (let i = 0; i < req.files.length; i++) {
@@ -87,12 +88,17 @@ exports.updateProduct = async (req, res) => {
     }
   }
 
-  const product = await Product.findByIdAndUpdate(req.params.id, data, {
-    new: true,
-    runValidators: true,
-  });
-  if (!product) return res.status(404).json({ success: false, message: 'Product not found' });
-  res.json({ success: true, product: normalizeProduct(req, product) });
+  Object.assign(existing, data);
+  await existing.save();
+
+  if (req.files?.length > 0) {
+    await Promise.all(oldImages.flatMap((img) => [
+      deleteStoredImage(img.full),
+      deleteStoredImage(img.thumb),
+    ]));
+  }
+
+  res.json({ success: true, product: normalizeProduct(req, existing) });
 };
 
 // @DELETE /api/admin/products/:id (Admin)
@@ -100,13 +106,10 @@ exports.deleteProduct = async (req, res) => {
   const product = await Product.findById(req.params.id);
   if (!product) return res.status(404).json({ success: false, message: 'Not found' });
 
-  // Delete image files
-  product.images.forEach(img => {
-    const fullPath = path.join(__dirname, '..', img.full);
-    const thumbPath = path.join(__dirname, '..', img.thumb);
-    if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
-    if (fs.existsSync(thumbPath)) fs.unlinkSync(thumbPath);
-  });
+  await Promise.all((product.images || []).flatMap((img) => [
+    deleteStoredImage(img.full),
+    deleteStoredImage(img.thumb),
+  ]));
 
   await product.deleteOne();
   res.json({ success: true, message: 'Product deleted' });

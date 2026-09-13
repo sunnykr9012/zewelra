@@ -3,3 +3,6 @@ node_modules
 .DS_Store
 uploads/products/*
 !uploads/products/.gitkeep
+.env.*
+!.env.example
+node_modules/
