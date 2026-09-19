@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Camera, X, RotateCcw, Download, Check } from 'lucide-react';
+import { localProducts } from '../../data/products';
 
 const necklacePreview = '/products/product-017/navratna-style-necklace-set-main.webp';
 const earringsPreview = '/products/product-002/royal-blue-pearl-jhumka-earrings-main.webp';
@@ -65,6 +66,47 @@ function getCoverPoint(video, stage, landmark, mirrored) {
   };
 }
 
+function getTryOnType(product) {
+  const category = String(product?.category || product?.subcategory || '').toLowerCase();
+  if (category === 'earrings' || category === 'jhumkas') return 'Earrings';
+  return 'Necklace';
+}
+
+function getProductImage(product) {
+  return product?.images?.[0]?.full || product?.image || '';
+}
+
+function makeWhiteTransparent(src) {
+  return new Promise((resolve) => {
+    if (!src) return resolve(src);
+    const image = new Image();
+    image.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(image, 0, 0);
+        const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const data = frame.data;
+        for (let i = 0; i < data.length; i += 4) {
+          const r = data[i], g = data[i + 1], b = data[i + 2];
+          const max = Math.max(r, g, b), min = Math.min(r, g, b);
+          if (min > 242 && max - min < 14) data[i + 3] = 0;
+          else if (min > 226 && max - min < 18) data[i + 3] = Math.min(data[i + 3], Math.max(0, (245 - min) * 14));
+        }
+        ctx.putImageData(frame, 0, 0);
+        resolve(canvas.toDataURL('image/png'));
+      } catch (error) {
+        console.warn('Try-on background cleanup skipped:', error);
+        resolve(src);
+      }
+    };
+    image.onerror = () => resolve(src);
+    image.src = src;
+  });
+}
+
 export default function VirtualTryOn() {
   const videoRef = useRef(null);
   const stageRef = useRef(null);
@@ -74,6 +116,7 @@ export default function VirtualTryOn() {
   const rafRef = useRef(null);
   const processingRef = useRef(false);
   const placementRef = useRef(null);
+  const facingModeRef = useRef('user');
 
   const [open, setOpen] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
@@ -83,13 +126,34 @@ export default function VirtualTryOn() {
   const [selectedType, setSelectedType] = useState('Earrings');
   const [facingMode, setFacingMode] = useState('user');
   const [placement, setPlacement] = useState(null);
+  const [selectedProductId, setSelectedProductId] = useState('demo-2');
+  const [overlayImage, setOverlayImage] = useState(earringsPreview);
 
-  const jewellery = [
-    { id: 1, name: 'Royal Blue Pearl Jhumka Earrings', type: 'Earrings', image: earringsPreview },
-    { id: 2, name: 'Navratna Style Necklace Set', type: 'Necklace', image: necklacePreview },
-  ];
+  const jewellery = localProducts.map((product) => ({
+    id: product._id || product.slug,
+    name: product.name,
+    type: getTryOnType(product),
+    image: getProductImage(product),
+  })).filter((item) => item.image);
 
-  const selectedJewellery = jewellery.find((item) => item.type === selectedType) || jewellery[0];
+  const productsForType = jewellery.filter((item) => item.type === selectedType);
+  const selectedJewellery = jewellery.find((item) => item.id === selectedProductId && item.type === selectedType)
+    || productsForType[0]
+    || jewellery[0];
+
+  useEffect(() => {
+    if (selectedJewellery && selectedJewellery.id !== selectedProductId) {
+      setSelectedProductId(selectedJewellery.id);
+    }
+  }, [selectedType, selectedJewellery?.id]);
+
+  useEffect(() => {
+    let active = true;
+    makeWhiteTransparent(selectedJewellery?.image).then((cleaned) => {
+      if (active) setOverlayImage(cleaned || selectedJewellery?.image || '');
+    });
+    return () => { active = false; };
+  }, [selectedJewellery?.image]);
 
   const stopTracking = () => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -135,7 +199,7 @@ export default function VirtualTryOn() {
         return;
       }
 
-      const mirrored = facingMode === 'user';
+      const mirrored = facingModeRef.current === 'user';
       const leftSide = getCoverPoint(video, stage, landmarks[234], mirrored);
       const rightSide = getCoverPoint(video, stage, landmarks[454], mirrored);
       const chin = getCoverPoint(video, stage, landmarks[152], mirrored);
@@ -153,6 +217,8 @@ export default function VirtualTryOn() {
         rightEarX: sideB.x + faceWidth * 0.105,
         earY: ((sideA.y + sideB.y) / 2) + faceWidth * 0.05,
         earringWidth: faceWidth * 0.29,
+        earringPairX: centerX,
+        earringPairWidth: faceWidth * 1.55,
         necklaceX: centerX,
         necklaceY: chin.y + faceWidth * 0.035,
         necklaceWidth: faceWidth * 1.32,
@@ -198,6 +264,7 @@ export default function VirtualTryOn() {
 
   const startCamera = async (mode = facingMode) => {
     try {
+      facingModeRef.current = mode;
       stopCamera();
       setCameraError('');
       setTrackingReady(false);
@@ -246,6 +313,7 @@ export default function VirtualTryOn() {
 
   const switchCamera = async () => {
     const nextMode = facingMode === 'user' ? 'environment' : 'user';
+    facingModeRef.current = nextMode;
     setFacingMode(nextMode);
     await startCamera(nextMode);
   };
@@ -300,10 +368,9 @@ export default function VirtualTryOn() {
 
     if (p && faceFound) {
       if (selectedType === 'Earrings') {
-        await drawImage(ctx, earringLeftOverlay, p.leftEarX, p.earY, p.earringWidth, p.angle);
-        await drawImage(ctx, earringRightOverlay, p.rightEarX, p.earY, p.earringWidth, p.angle);
+        await drawImage(ctx, overlayImage || earringLeftOverlay, p.earringPairX, p.earY - p.earringWidth * 0.08, p.earringPairWidth, p.angle);
       } else {
-        await drawImage(ctx, necklaceOverlay, p.necklaceX, p.necklaceY, p.necklaceWidth, p.angle);
+        await drawImage(ctx, overlayImage || necklaceOverlay, p.necklaceX, p.necklaceY, p.necklaceWidth, p.angle);
       }
     }
 
@@ -324,6 +391,14 @@ export default function VirtualTryOn() {
       transform: `translateX(-50%) rotate(${placement.angle}deg)`,
     };
   };
+
+  const earringPairStyle = placement ? {
+    left: `${placement.earringPairX}px`,
+    top: `${placement.earY - placement.earringWidth * 0.08}px`,
+    width: `${placement.earringPairWidth}px`,
+    opacity: faceFound ? 1 : 0,
+    transform: `translateX(-50%) rotate(${placement.angle}deg)`,
+  } : { opacity: 0 };
 
   const necklaceStyle = placement ? {
     left: `${placement.necklaceX}px`,
@@ -370,8 +445,8 @@ export default function VirtualTryOn() {
           </div>
           <h4>POPULAR TO TRY</h4>
           <div className="z-live-products">
-            {jewellery.map((item) => (
-              <button type="button" key={item.id} onClick={() => { setSelectedType(item.type); openTryOn(); }}>
+            {jewellery.slice(0, 2).map((item) => (
+              <button type="button" key={item.id} onClick={() => { setSelectedType(item.type); setSelectedProductId(item.id); openTryOn(); }}>
                 <img src={item.image} alt={item.name} />
                 <span>{item.type}</span>
               </button>
@@ -400,14 +475,11 @@ export default function VirtualTryOn() {
                 <video ref={videoRef} className={facingMode === 'user' ? 'z-camera-video z-mirror' : 'z-camera-video'} playsInline muted />
 
                 {cameraReady && selectedType === 'Earrings' && (
-                  <>
-                    <img src={earringLeftOverlay} alt="Left earring virtual try on" className="z-face-jewel" style={earringStyle('left')} />
-                    <img src={earringRightOverlay} alt="Right earring virtual try on" className="z-face-jewel" style={earringStyle('right')} />
-                  </>
+                  <img src={overlayImage || earringLeftOverlay} alt={`${selectedJewellery.name} virtual try on`} className="z-face-jewel" style={earringPairStyle} />
                 )}
 
                 {cameraReady && selectedType === 'Necklace' && (
-                  <img src={necklaceOverlay} alt="Necklace virtual try on" className="z-face-jewel z-necklace-overlay" style={necklaceStyle} />
+                  <img src={overlayImage || necklaceOverlay} alt={`${selectedJewellery.name} virtual try on`} className="z-face-jewel z-necklace-overlay" style={necklaceStyle} />
                 )}
 
                 {!cameraReady && !cameraError && (
@@ -442,6 +514,17 @@ export default function VirtualTryOn() {
                   ))}
                 </div>
 
+                <select
+                  className="z-product-picker"
+                  value={selectedJewellery?.id || ''}
+                  onChange={(e) => setSelectedProductId(e.target.value)}
+                  aria-label={`Choose ${selectedType}`}
+                >
+                  {productsForType.map((item) => (
+                    <option key={item.id} value={item.id}>{item.name}</option>
+                  ))}
+                </select>
+
                 <div className="z-selected-jewel">
                   <img src={selectedJewellery.image} alt={selectedJewellery.name} />
                   <div><small>CURRENT LOOK</small><strong>{selectedJewellery.name}</strong></div>
@@ -463,7 +546,7 @@ export default function VirtualTryOn() {
         .z-live-tryon-section{display:grid;grid-template-columns:190px 145px 1fr;gap:14px;padding:18px;background:#fbf8f5;border-radius:10px}.z-live-tryon-intro{padding:8px}.z-live-tryon-intro h2{margin:6px 0 10px;font:500 29px/1.05 var(--z-serif)}.z-live-tryon-intro p{color:#675d54;font-size:10px;line-height:1.65}.z-live-tryon-intro ul{list-style:none;padding:0;margin:14px 0}.z-live-tryon-intro li{display:flex;align-items:center;gap:6px;margin:6px 0;font-size:8px}.z-live-try-btn{display:inline-flex;align-items:center;gap:8px;padding:12px 18px;border:1px solid #cf8428;border-radius:5px;background:linear-gradient(90deg,#e7a33b,#f0bb5b);color:#201306;font-size:10px;font-weight:700;cursor:pointer}.z-tryon-demo-phone{width:126px;height:245px;margin:auto;padding:0;position:relative;overflow:hidden;border:5px solid #17100b;border-radius:22px;background:linear-gradient(160deg,#3a2416,#110b07);cursor:pointer;box-shadow:0 10px 24px rgba(0,0,0,.24)}.z-phone-preview{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#e5a342}.z-phone-preview strong{color:white;font-size:12px}.z-phone-preview small{color:#c8bbb0;font-size:8px}.z-phone-camera-dot{position:absolute;top:7px;left:50%;width:28px;height:6px;transform:translateX(-50%);border-radius:10px;background:#050403;z-index:3}.z-phone-shutter{position:absolute;bottom:9px;left:50%;width:29px;height:29px;transform:translateX(-50%);border:3px solid white;border-radius:50%}.z-live-how{padding:10px;border-radius:7px;background:white}.z-live-how h3{margin:0 0 12px;font:600 14px var(--z-serif)}.z-live-how-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}.z-live-how-steps>div{display:flex;align-items:center;gap:8px;padding:8px;border:1px solid #ebdaca;border-radius:5px}.z-live-how-steps b{width:26px;height:26px;display:grid;place-items:center;flex-shrink:0;border:1px solid #d88732;border-radius:5px;color:#bd6818;font-size:9px}.z-live-how-steps span{display:flex;flex-direction:column}.z-live-how-steps strong{font-size:7px}.z-live-how-steps small{margin-top:2px;color:#81766d;font-size:6px}.z-live-how h4{margin:15px 0 9px;font:600 12px var(--z-serif)}.z-live-products{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-width:650px}.z-live-products button{padding:8px;border:1px solid #eadbca;border-radius:6px;background:#fffaf4;cursor:pointer;overflow:hidden}.z-live-products img{display:block;width:100%;height:180px;object-fit:contain;object-position:center;border-radius:4px;background:#fff}.z-live-products span{display:block;margin-top:6px;font-size:8px;color:#35291f}
         .z-virtual-overlay{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(5,3,2,.87);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}.z-virtual-studio{width:min(1100px,96vw);height:min(720px,92vh);display:flex;flex-direction:column;overflow:hidden;border:1px solid rgba(225,166,76,.45);border-radius:18px;background:#130d08;box-shadow:0 30px 100px rgba(0,0,0,.7)}.z-virtual-header{height:64px;display:flex;align-items:center;justify-content:space-between;padding:0 22px;border-bottom:1px solid rgba(255,255,255,.08)}.z-virtual-header>div{display:flex;flex-direction:column}.z-virtual-header span{color:#e0a14f;font-size:12px;font-weight:700;letter-spacing:.17em}.z-virtual-header strong{margin-top:3px;color:white;font-size:11px;font-weight:400}.z-virtual-header button{width:38px;height:38px;display:grid;place-items:center;border:0;border-radius:50%;background:rgba(255,255,255,.08);color:white;cursor:pointer}.z-virtual-main{min-height:0;flex:1;display:grid;grid-template-columns:minmax(0,1fr) 310px}.z-camera-stage{min-width:0;position:relative;overflow:hidden;background:#080604}.z-camera-video{width:100%;height:100%;object-fit:cover}.z-camera-video.z-mirror{transform:scaleX(-1)}.z-camera-loading,.z-camera-error{position:absolute;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:white;text-align:center}.z-camera-loading svg,.z-camera-error svg{color:#dfa048}.z-camera-error p{max-width:380px;color:#c9bdb2;font-size:12px;line-height:1.6}.z-camera-error button{padding:11px 18px;border:0;border-radius:5px;background:#dfa048;font-weight:700;cursor:pointer}
         .z-face-jewel{position:absolute;z-index:8;pointer-events:none;height:auto;object-fit:contain;transform-origin:50% 8%;filter:drop-shadow(0 7px 7px rgba(0,0,0,.23));transition:opacity .15s ease}.z-necklace-overlay{transform-origin:50% 0}.z-face-guide{position:absolute;inset:0;z-index:7;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;color:#fff;pointer-events:none}.z-face-guide-oval{width:min(290px,42%);aspect-ratio:.72;border:2px dashed rgba(255,255,255,.72);border-radius:50%;box-shadow:0 0 0 999px rgba(0,0,0,.08)}.z-face-guide span{padding:7px 12px;border-radius:999px;background:rgba(0,0,0,.52);font-size:11px}.z-tracking-badge{position:absolute;top:14px;left:14px;z-index:20;display:flex;align-items:center;gap:7px;padding:7px 10px;border-radius:999px;background:rgba(0,0,0,.48);color:white;font-size:10px;backdrop-filter:blur(7px)}.z-tracking-badge span{width:7px;height:7px;border-radius:50%;background:#5dd67a;box-shadow:0 0 0 3px rgba(93,214,122,.18)}.z-camera-controls{position:absolute;z-index:20;bottom:22px;left:50%;display:flex;align-items:center;gap:14px;transform:translateX(-50%)}.z-camera-controls button{width:45px;height:45px;display:grid;place-items:center;border:1px solid rgba(255,255,255,.4);border-radius:50%;background:rgba(0,0,0,.45);color:white;cursor:pointer;-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px)}.z-camera-controls .z-capture-button{width:62px;height:62px;border:4px solid white;background:#d99538}
-        .z-virtual-panel{overflow:auto;padding:25px 20px;border-left:1px solid rgba(255,255,255,.08);background:#fffaf4}.z-virtual-panel h3{margin:4px 0 7px;font:600 25px var(--z-serif)}.z-virtual-panel>p{margin-bottom:20px;color:#746a61;font-size:11px;line-height:1.6}.z-virtual-tabs{display:grid;grid-template-columns:1fr 1fr;gap:7px}.z-virtual-tabs button{padding:10px 8px;border:1px solid #e4d4c2;border-radius:5px;background:white;color:#4c4036;font-size:10px;cursor:pointer}.z-virtual-tabs button.active{border-color:#c77822;background:#c77822;color:white}.z-selected-jewel{margin-top:18px;padding:10px;display:flex;align-items:center;gap:12px;border:1px solid #e7d7c5;border-radius:8px;background:white}.z-selected-jewel img{width:72px;height:72px;object-fit:cover;border-radius:6px}.z-selected-jewel div{display:flex;flex-direction:column}.z-selected-jewel small{color:#b06a20;font-size:8px;letter-spacing:.09em}.z-selected-jewel strong{margin-top:4px;font-size:11px}.z-virtual-tip{margin-top:20px;padding:14px;border:1px solid #ecd8bd;border-radius:7px;background:#fff4e6}.z-virtual-tip strong{color:#b4691c;font-size:10px}.z-virtual-tip p{margin:6px 0 0;color:#695d53;font-size:9px;line-height:1.55}
+        .z-virtual-panel{overflow:auto;padding:25px 20px;border-left:1px solid rgba(255,255,255,.08);background:#fffaf4}.z-virtual-panel h3{margin:4px 0 7px;font:600 25px var(--z-serif)}.z-virtual-panel>p{margin-bottom:20px;color:#746a61;font-size:11px;line-height:1.6}.z-virtual-tabs{display:grid;grid-template-columns:1fr 1fr;gap:7px}.z-virtual-tabs button{padding:10px 8px;border:1px solid #e4d4c2;border-radius:5px;background:white;color:#4c4036;font-size:10px;cursor:pointer}.z-virtual-tabs button.active{border-color:#c77822;background:#c77822;color:white}.z-product-picker{width:100%;margin-top:12px;padding:10px;border:1px solid #e4d4c2;border-radius:5px;background:#fff;color:#4c4036;font-size:10px;outline:none}.z-selected-jewel{margin-top:10px;padding:10px;display:flex;align-items:center;gap:12px;border:1px solid #e7d7c5;border-radius:8px;background:white}.z-selected-jewel img{width:72px;height:72px;object-fit:cover;border-radius:6px}.z-selected-jewel div{display:flex;flex-direction:column}.z-selected-jewel small{color:#b06a20;font-size:8px;letter-spacing:.09em}.z-selected-jewel strong{margin-top:4px;font-size:11px}.z-virtual-tip{margin-top:20px;padding:14px;border:1px solid #ecd8bd;border-radius:7px;background:#fff4e6}.z-virtual-tip strong{color:#b4691c;font-size:10px}.z-virtual-tip p{margin:6px 0 0;color:#695d53;font-size:9px;line-height:1.55}
         @media(max-width:1100px){.z-live-products img{height:150px}}
         @media(max-width:800px){.z-live-tryon-section{grid-template-columns:1fr}.z-tryon-demo-phone{display:none}.z-live-how-steps{grid-template-columns:1fr}.z-virtual-overlay{padding:0}.z-virtual-studio{width:100vw;height:100dvh;max-height:none;border-radius:0}.z-virtual-main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) auto}.z-virtual-panel{max-height:255px;border-left:0;border-top:1px solid #eadbca;padding:14px 16px}.z-virtual-panel h3{font-size:20px}.z-virtual-panel>p{display:none}.z-selected-jewel{margin-top:10px}.z-virtual-tip{display:none}}
       `}</style>

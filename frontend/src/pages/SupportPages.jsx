@@ -78,7 +78,7 @@ const pageContent = {
           'Estimated delivery time is shown during checkout and may vary depending on the destination and product availability.',
       },
       {
-        title: 'Insured Delivery',
+        title: 'Trusted Delivery',
         text:
           'Eligible jewellery orders are shipped through trusted delivery partners with tracking when available.',
       },
@@ -213,7 +213,7 @@ const pageContent = {
   '/careers': {
     eyebrow: 'BUILD WITH US',
     title: 'Careers',
-    icon: BriefcaseBusiness,
+    icon: Briefcase,
     intro:
       'We are building Zewelra with people who care about design, technology, customer experience and craftsmanship.',
     sections: [
