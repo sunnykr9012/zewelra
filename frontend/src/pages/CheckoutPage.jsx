@@ -1,4 +1,3 @@
-
 import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
@@ -15,7 +14,7 @@ import {
 import toast from 'react-hot-toast';
 
 import {
-  getShippingPrice,
+  getShippingPrice, useShippingConfig, liveShippingPrice,
 } from '../config/commerce';
 
 /* =========================================================
@@ -46,6 +45,8 @@ export default function CheckoutPage() {
   } = useAuthStore();
 
   const navigate = useNavigate();
+  const shipping = useShippingConfig();
+  const pendingKey = `zewelra-checkout-${user?._id || user?.id || user?.email || "guest"}`;
 
   const submittingRef = useRef(false);
 
@@ -84,7 +85,7 @@ export default function CheckoutPage() {
   );
 
   const shippingPrice =
-    getShippingPrice(subtotal);
+    shipping.data ? liveShippingPrice(subtotal, shipping.data) : getShippingPrice(subtotal);
 
   const total =
     subtotal + shippingPrice;
@@ -415,6 +416,7 @@ export default function CheckoutPage() {
         productId: product._id,
 
         qty: Number(item.qty),
+        expectedPrice: currentPrice,
 
         selectedPurity:
           item.selectedPurity || '',
@@ -462,6 +464,7 @@ export default function CheckoutPage() {
     let orderRequestStarted = false;
 
     let orderConfirmed = false;
+    let previouslyPending = false;
 
     try {
 
@@ -507,17 +510,22 @@ export default function CheckoutPage() {
         'Placing your order...'
       );
 
+      if (!shipping.data || shipping.isError) throw new Error('Shipping charges unavailable. Please retry.');
+      const payload = { items: verifiedItems, shippingAddress, paymentMethod: 'COD', expectedTotal: Math.round(total * 100) / 100 };
+      const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(payload)));
+      const signature = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
+      const pending = JSON.parse(localStorage.getItem(pendingKey) || 'null');
+      previouslyPending = Boolean(pending);
+      if (pending && pending.signature !== signature) {
+        setUncertainOrder(true);
+        throw new Error('A previous checkout is unresolved. Check My Orders before starting another checkout.');
+      }
+      const checkoutKey = pending?.key || crypto.randomUUID();
+      localStorage.setItem(pendingKey, JSON.stringify({ key: checkoutKey, signature }));
       orderRequestStarted = true;
 
       const { data } =
-        await orderAPI.create({
-
-          items: verifiedItems,
-
-          shippingAddress,
-
-          paymentMethod: 'COD',
-        });
+        await orderAPI.create({ ...payload, checkoutKey });
 
       /* =========================
          VERIFY ORDER RESPONSE
@@ -530,6 +538,7 @@ export default function CheckoutPage() {
       }
 
       orderConfirmed = true;
+      localStorage.removeItem(pendingKey);
 
       /* =========================
          SUCCESS
@@ -570,12 +579,16 @@ export default function CheckoutPage() {
 
       let message;
 
+      if (orderRequestStarted && !ambiguousFailure && [400, 404, 409, 422].includes(status) && error.response?.data?.code !== 'CHECKOUT_KEY_CONFLICT') {
+        // Keep a previously unresolved attempt until explicitly reconciled.
+        if (!previouslyPending) localStorage.removeItem(pendingKey);
+      }
       if (ambiguousFailure) {
 
         setUncertainOrder(true);
 
         message =
-          'Your order may have been received. Please check My Orders before placing another order.';
+          'Your order may have been received. Check My Orders. Reload checkout and submit the same details to safely retry the same order.';
 
       } else if (status === 409) {
 
@@ -1158,6 +1171,14 @@ export default function CheckoutPage() {
 
             )}
 
+            {(!shipping.data || shipping.isError) && <p role="status">Shipping charges unavailable. <button type="button" onClick={() => shipping.refetch()}>Retry</button></p>}
+            {uncertainOrder && <button type="button" onClick={() => {
+              if (window.confirm('Only continue if you have checked My Orders and confirmed the previous order is resolved. Start a new checkout?')) {
+                localStorage.removeItem(pendingKey);
+                setUncertainOrder(false);
+                setOrderError('');
+              }
+            }}>Start a new checkout after checking orders</button>}
             {/* PLACE ORDER BUTTON */}
 
             <button
@@ -1166,6 +1187,7 @@ export default function CheckoutPage() {
               disabled={
                 loading ||
                 uncertainOrder ||
+                !shipping.data || shipping.isError ||
                 !items.length
               }
               style={{

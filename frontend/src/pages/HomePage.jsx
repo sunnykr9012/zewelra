@@ -26,7 +26,7 @@ import VirtualTryOn from '../components/tryon/VirtualTryOn';
 import { productAPI, siteAPI } from '../services/api';
 import { localProducts } from '../data/products';
 
-import heroPortrait from '../assets/banner1.png';
+import heroPortrait from '../assets/banner1.webp';
 
 import dreamImage from '../assets/generated/dream.webp';
 import storyImage from '../assets/generated/story.webp';

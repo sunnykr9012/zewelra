@@ -5,7 +5,7 @@ import toast from 'react-hot-toast';
 import { authAPI } from '../services/api';
 import { useAuthStore } from '../store/useStore';
 import GoogleSignInButton from '../components/auth/GoogleSignInButton';
-import logo from '../assets/logo.png';
+import logo from '../assets/logo.webp';
 
 export default function LoginPage() {
   const [form, setForm] = useState({ email: '', password: '' });

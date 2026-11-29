@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 
 import toast from 'react-hot-toast';
-import logo from '../../assets/logo.png';
+import logo from '../../assets/logo.webp';
 import { SITE_CONFIG, SUPPORT_PHONE_HREF } from '../../config/site';
 import { siteAPI } from '../../services/api';
 

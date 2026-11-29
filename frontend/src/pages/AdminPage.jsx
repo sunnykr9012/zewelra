@@ -147,14 +147,14 @@ export default function AdminPage() {
     toast.success('Data refreshed');
   };
 
-  const changeOrderStatus = async (order, status) => {
-    if (orderLock.current || status === order.orderStatus) return;
+  const changeOrderStatus = async (order, status, details = {}) => {
+    if (orderLock.current || (status === order.orderStatus && !Object.keys(details).length)) return;
     if (!statusOptions(order.orderStatus).includes(status)) return;
     if (status === 'cancelled' && !window.confirm('Cancel this order? Previously deducted inventory will be restored if eligible.')) return;
     orderLock.current = true;
     setUpdatingOrder(order._id);
     try {
-      await adminAPI.updateOrderStatus(order._id, { status, trackingNumber: order.trackingNumber || '' });
+      await adminAPI.updateOrderStatus(order._id, { status, ...details });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['admin-orders'] }),
         refreshInventory(),
@@ -327,7 +327,7 @@ export default function AdminPage() {
 
   const statCards = useMemo(() => [
     ['TOTAL ORDERS', stats.totalOrders || 0, ShoppingCart],
-    ['REVENUE', money(stats.totalRevenue), LayoutDashboard],
+    ['COLLECTED REVENUE', money(stats.totalRevenue), LayoutDashboard],
     ['CUSTOMERS', stats.totalUsers || 0, Users],
     ['PRODUCTS', stats.totalProducts || 0, Package],
     ['CONTACTS', stats.totalContacts || 0, MessageSquare],
@@ -519,6 +519,8 @@ export default function AdminPage() {
                 <select disabled={updatingOrder !== null} value={selectedOrder.orderStatus} onChange={(e) => changeOrderStatus(selectedOrder, e.target.value)}>
                   {statusOptions(selectedOrder.orderStatus).map((s) => <option value={s} key={s}>{s.replaceAll('_', ' ')}</option>)}
                 </select>
+                <button className="admin-btn" type="button" disabled={updatingOrder !== null} onClick={() => { const value = window.prompt('Tracking number', selectedOrder.trackingNumber || ''); if (value !== null && value.length <= 150) changeOrderStatus(selectedOrder, selectedOrder.orderStatus, { trackingNumber: value }); }}>Edit tracking</button>
+                {selectedOrder.orderStatus === 'delivered' && selectedOrder.paymentMethod === 'COD' && selectedOrder.paymentStatus !== 'paid' && <button className="admin-btn" type="button" disabled={updatingOrder !== null} onClick={() => { if (window.confirm('Confirm COD payment was actually received?')) changeOrderStatus(selectedOrder, selectedOrder.orderStatus, { paymentStatus: 'paid' }); }}>Mark COD paid</button>}
                 <button className="admin-btn" type="button" onClick={() => printInvoice(selectedOrder)}>Print Invoice</button>
                 <button className="admin-btn primary" type="button" onClick={() => setExpandedOrder(null)}>Done</button>
               </div>

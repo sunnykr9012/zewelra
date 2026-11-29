@@ -26,7 +26,7 @@ import {
   useUIStore,
 } from '../../store/useStore';
 
-import logo from '../../assets/logo.png';
+import logo from '../../assets/logo.webp';
 
 export default function Navbar() {
   const [searchQuery, setSearchQuery] = useState('');

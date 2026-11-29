@@ -1,4 +1,3 @@
-
 const mongoose = require('mongoose');
 
 const orderItemSchema = new mongoose.Schema({
@@ -36,6 +35,7 @@ const orderSchema = new mongoose.Schema({
   },
 
   guestEmail: String,
+  checkoutFingerprint: String,
 
   orderNumber: {
     type: String,

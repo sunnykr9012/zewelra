@@ -5,7 +5,7 @@ import { Mail, Phone, UserRound, LockKeyhole } from 'lucide-react';
 import { authAPI } from '../services/api';
 import { useAuthStore } from '../store/useStore';
 import GoogleSignInButton from '../components/auth/GoogleSignInButton';
-import logo from '../assets/logo.png';
+import logo from '../assets/logo.webp';
 
 export default function RegisterPage() {
   const [form,setForm]=useState({name:'',email:'',phone:'',password:''});

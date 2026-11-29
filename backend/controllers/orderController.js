@@ -1,4 +1,4 @@
-
+const crypto = require('crypto');
 const mongoose = require('mongoose');
 const Order = require('../models/Order');
 const Product = require('../models/Product');
@@ -47,6 +47,7 @@ const normalizeOrderForResponse = (req, order) => {
       ? order.toObject()
       : { ...order };
 
+  delete obj.checkoutFingerprint;
   obj.items = (obj.items || []).map((item) => ({
     ...item,
     image: publicAssetUrl(req, item.image || ''),
@@ -299,6 +300,8 @@ exports.createOrder = async (req, res) => {
     items,
     shippingAddress,
     paymentMethod,
+    checkoutKey,
+    expectedTotal,
   } = req.body || {};
 
 
@@ -376,6 +379,38 @@ exports.createOrder = async (req, res) => {
      START DATABASE SESSION
   ========================= */
 
+  // Optional for older clients; new checkout always supplies a UUID.
+  if (checkoutKey !== undefined && (typeof checkoutKey !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(checkoutKey))) {
+    return res.status(400).json({ success: false, message: 'Invalid checkout key' });
+  }
+  if (expectedTotal !== undefined && (typeof expectedTotal !== 'number' ||
+      !Number.isFinite(expectedTotal) || expectedTotal < 0)) {
+    return res.status(400).json({ success: false, message: 'Invalid expected total' });
+  }
+  const fingerprint = crypto.createHash('sha256').update(JSON.stringify({
+    items, shippingAddress: cleanAddress, paymentMethod: selectedPaymentMethod, expectedTotal
+  })).digest('hex');
+  const checkoutId = checkoutKey ? new mongoose.Types.ObjectId(
+    crypto.createHash('sha256').update(`${req.user._id}:${checkoutKey}`).digest('hex').slice(0, 24)
+  ) : null;
+  const replay = async () => {
+    if (!checkoutId) return null;
+    const existing = await Order.findById(checkoutId).read('primary');
+    if (!existing) return null;
+    if (String(existing.user) !== String(req.user._id) || existing.checkoutFingerprint !== fingerprint) {
+      throw inventoryError('Checkout key already used with different details.', 409, 'CHECKOUT_KEY_CONFLICT');
+    }
+    return existing;
+  };
+  try {
+    const existing = await replay();
+    if (existing) return res.json({ success: true, order: normalizeOrderForResponse(req, existing) });
+  } catch (error) {
+    if (error.isInventoryError) return sendInventoryError(res, error);
+    throw error;
+  }
+
   const session = await mongoose.startSession();
 
   let createdOrder = null;
@@ -384,6 +419,15 @@ exports.createOrder = async (req, res) => {
 
     await session.withTransaction(async () => {
 
+      if (checkoutId) {
+        const existing = await Order.findById(checkoutId).session(session);
+        if (existing) {
+          if (String(existing.user) !== String(req.user._id) || existing.checkoutFingerprint !== fingerprint)
+            throw inventoryError('Checkout key already used with different details.', 409, 'CHECKOUT_KEY_CONFLICT');
+          createdOrder = existing;
+          return;
+        }
+      }
       let itemsPrice = 0;
 
       const orderItems = [];
@@ -456,6 +500,9 @@ exports.createOrder = async (req, res) => {
            PREPARE ORDER ITEM
         ========================= */
 
+        if (item.expectedPrice !== undefined && item.expectedPrice !== price) {
+          throw inventoryError('Product price changed. Please review your cart.', 409, 'PRICE_CHANGED');
+        }
         orderItems.push({
           product: product._id,
 
@@ -524,6 +571,9 @@ exports.createOrder = async (req, res) => {
          DEDUCT PRODUCT INVENTORY
       ========================= */
 
+      if (expectedTotal !== undefined && Math.round(expectedTotal * 100) !== Math.round(totalPrice * 100)) {
+        throw inventoryError('Order total changed. Please review your cart.', 409, 'TOTAL_CHANGED');
+      }
       await deductInventory(
         orderItems,
         session
@@ -540,6 +590,7 @@ exports.createOrder = async (req, res) => {
       const [order] = await Order.create(
         [
           {
+            ...(checkoutId ? { _id: checkoutId, checkoutFingerprint: fingerprint } : {}),
             user: req.user._id,
 
             guestEmail: req.user.email,
@@ -601,6 +652,15 @@ exports.createOrder = async (req, res) => {
     });
 
   } catch (error) {
+    if (checkoutId) {
+      try {
+        const existing = await replay();
+        if (existing) return res.json({ success: true, order: normalizeOrderForResponse(req, existing) });
+      } catch (replayError) {
+        if (replayError.isInventoryError) return sendInventoryError(res, replayError);
+        throw replayError;
+      }
+    }
 
     if (error.isInventoryError) {
       return sendInventoryError(res, error);
@@ -846,6 +906,7 @@ exports.updateOrderStatus = async (req, res) => {
   const {
     status,
     trackingNumber,
+    paymentStatus,
   } = req.body || {};
 
 
@@ -853,6 +914,9 @@ exports.updateOrderStatus = async (req, res) => {
      VALIDATE REQUEST
   ========================= */
 
+  if (paymentStatus !== undefined && !['pending', 'paid', 'failed'].includes(paymentStatus)) {
+    return res.status(400).json({ success: false, message: 'Invalid payment status' });
+  }
   if (!ORDER_STATUSES.includes(status)) {
     return res.status(400).json({
       success: false,
@@ -908,6 +972,13 @@ exports.updateOrderStatus = async (req, res) => {
       }
 
       const currentStatus = order.orderStatus;
+      if (paymentStatus !== undefined && (order.paymentMethod !== 'COD' || status === 'cancelled' || (paymentStatus === 'paid' && status !== 'delivered') || (order.paymentStatus === 'paid' && paymentStatus !== 'paid'))) {
+        throw inventoryError('Payment update not allowed for this order', 409, 'INVALID_PAYMENT_TRANSITION');
+      }
+      if (status === 'cancelled' && order.paymentStatus === 'paid') {
+        throw inventoryError('Paid orders require refund review before cancellation', 409, 'PAYMENT_REVIEW_REQUIRED');
+      }
+      if (paymentStatus !== undefined) order.paymentStatus = paymentStatus;
 
 
       /* =========================
@@ -1075,13 +1146,14 @@ exports.getDashboard = async (req, res) => {
 
     Order.countDocuments(),
 
-    // Existing revenue calculation preserved
+    // Collected revenue: paid, non-cancelled orders only
     Order.aggregate([
       {
         $match: {
           orderStatus: {
             $ne: 'cancelled',
           },
+          paymentStatus: 'paid',
         },
       },
       {
@@ -1257,4 +1329,13 @@ exports.getDashboard = async (req, res) => {
       normalizeOrderForResponse(req, order)
     ),
   });
+};
+exports.getShippingConfig = (req, res) => {
+  const freeShippingThreshold = Number(process.env.FREE_SHIPPING_THRESHOLD || 999);
+  const standardShippingFee = Number(process.env.STANDARD_SHIPPING_FEE || 79);
+  if (![freeShippingThreshold, standardShippingFee].every(v => Number.isFinite(v) && v >= 0)) {
+    return res.status(503).json({ success: false, message: 'Shipping configuration unavailable' });
+  }
+  res.set('Cache-Control', 'no-store');
+  return res.json({ success: true, freeShippingThreshold, standardShippingFee });
 };

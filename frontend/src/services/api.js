@@ -1,4 +1,3 @@
-
 import axios from 'axios';
 
 // API Configuration
@@ -137,6 +136,7 @@ export const inquiryAPI = {
 
 // Order API
 export const orderAPI = {
+  getShipping: () => api.get('/commerce/shipping'),
   create: (data) =>
     api.post('/orders', data),
 

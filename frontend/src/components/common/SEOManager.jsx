@@ -1,4 +1,6 @@
 import { useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { productAPI, resolveAssetUrl } from '../../services/api';
 import { useLocation } from 'react-router-dom';
 
 const SITE_URL = (import.meta.env.VITE_SITE_URL || window.location.origin).replace(/\/$/, '');
@@ -66,13 +68,15 @@ function setCanonical(href) {
 export default function SEOManager() {
   const { pathname } = useLocation();
 
+  const slug = pathname.startsWith('/product/') ? pathname.slice(9).replace(/\/$/, '') : '';
+  const { data: product, isError } = useQuery({ queryKey: ['product', slug], enabled: Boolean(slug), retry: false, queryFn: async () => { const response = await productAPI.getBySlug(slug); const p = response.data.product; if (!p || p.slug !== slug) throw new Error('Product unavailable'); return p; } });
   useEffect(() => {
     const isProduct = pathname.startsWith('/product/');
     const privateRoute = ['/login', '/register', '/cart', '/checkout', '/account', '/admin', '/order-success'].some(
       (route) => pathname === route || pathname.startsWith(`${route}/`)
     );
 
-    const meta = PAGE_META[pathname] || (isProduct ? {
+    let meta = PAGE_META[pathname] || (isProduct ? {
       title: 'Jewellery Product | Zewelra',
       description: 'View product details, images and purchase information for this Zewelra jewellery item.',
       index: true,
@@ -82,6 +86,11 @@ export default function SEOManager() {
       index: !privateRoute,
     });
 
+    if (isProduct) meta = product && !isError ? { title: `${product.name} | Zewelra`, description: String(product.description || product.name).slice(0, 160), index: true } : { ...meta, index: false };
+    const rawImage = product?.images?.[0]?.url || product?.images?.[0]?.full;
+    const image = new URL(resolveAssetUrl(rawImage || '/banner/banner1.webp'), SITE_URL).href;
+    setMeta('meta[property="og:image"]', 'content', image);
+    setMeta('meta[name="twitter:image"]', 'content', image);
     document.title = meta.title;
     setMeta('meta[name="description"]', 'content', meta.description);
     setMeta('meta[name="robots"]', 'content', privateRoute || meta.index === false ? 'noindex,nofollow' : 'index,follow');
@@ -93,7 +102,7 @@ export default function SEOManager() {
     setMeta('meta[name="twitter:title"]', 'content', meta.title);
     setMeta('meta[name="twitter:description"]', 'content', meta.description);
     setCanonical(`${SITE_URL}${pathname}`);
-  }, [pathname]);
+  }, [pathname, product, isError]);
 
   return null;
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { productAPI } from '../services/api';
 import { Link, useNavigate } from 'react-router-dom';
@@ -18,7 +18,7 @@ import {
 
 import { useCartStore } from '../store/useStore';
 import SmartImage from '../components/common/SmartImage';
-import { FREE_SHIPPING_THRESHOLD, getShippingPrice } from '../config/commerce';
+import { FREE_SHIPPING_THRESHOLD, getShippingPrice, useShippingConfig, liveShippingPrice } from '../config/commerce';
 
 export default function CartPage() {
   const {
@@ -29,6 +29,8 @@ export default function CartPage() {
 
   const navigate = useNavigate();
   const [checking, setChecking] = useState(false);
+  const lock = useRef(false);
+  const shipping = useShippingConfig();
 
   const stockOf = (item) => {
     if (item.inStock === false || item.manualInStock === false) return 0;
@@ -43,7 +45,8 @@ export default function CartPage() {
     return Number(item.qty) < 20 && (stock === null || productTotal(item) < stock);
   };
   const handleCheckout = async () => {
-    if (checking) return;
+    if (lock.current) return;
+    lock.current = true;
     setChecking(true);
     const snapshot = useCartStore.getState().items;
     try {
@@ -74,6 +77,7 @@ export default function CartPage() {
     } catch (error) {
       toast.error(error.response?.status === 404 ? 'A product is no longer available. Please review your cart.' : error.response || error.code ? 'Unable to verify stock. Please try again.' : error.message || 'Unable to verify stock.');
     } finally {
+      lock.current = false;
       setChecking(false);
     }
   };
@@ -91,9 +95,9 @@ export default function CartPage() {
     return sum + price * qty;
   }, 0);
 
-  const FREE_SHIPPING_LIMIT = FREE_SHIPPING_THRESHOLD;
+  const FREE_SHIPPING_LIMIT = shipping.data?.freeShippingThreshold ?? FREE_SHIPPING_THRESHOLD;
 
-  const shippingPrice = getShippingPrice(subtotal);
+  const shippingPrice = shipping.data ? liveShippingPrice(subtotal, shipping.data) : getShippingPrice(subtotal);
 
   const total =
     subtotal + shippingPrice;
@@ -106,7 +110,7 @@ export default function CartPage() {
 
   const freeShippingProgress =
     Math.min(
-      (subtotal / FREE_SHIPPING_LIMIT) * 100,
+      FREE_SHIPPING_LIMIT === 0 ? 100 : (subtotal / FREE_SHIPPING_LIMIT) * 100,
       100
     );
 
@@ -264,7 +268,7 @@ export default function CartPage() {
                       more for FREE shipping
                     </strong>
 
-                    Free delivery on orders of ₹999 or more.
+                    Free delivery on orders of ₹{FREE_SHIPPING_LIMIT.toLocaleString('en-IN')} or more.
                   </span>
                 )}
 
@@ -661,10 +665,10 @@ export default function CartPage() {
 
                 <input
                   type="text"
-                  placeholder="Enter coupon code"
+                  placeholder="Coupons not available" disabled
                 />
 
-                <button type="button">
+                <button type="button" disabled>
                   APPLY
                 </button>
 
@@ -695,7 +699,7 @@ export default function CartPage() {
                 type="button"
                 className="zc-checkout-btn"
                 onClick={handleCheckout}
-                disabled={checking}
+                disabled={checking || !shipping.data || shipping.isError}
               >
 
                 <ShoppingBag size={16} />
@@ -704,6 +708,7 @@ export default function CartPage() {
 
               </button>
 
+              {(!shipping.data || shipping.isError) && <p role="status">Shipping charges are being verified. <button type="button" onClick={() => shipping.refetch()}>Retry</button></p>}
               {/* SECURITY */}
 
               <div className="zc-security">

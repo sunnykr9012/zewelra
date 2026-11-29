@@ -1,4 +1,3 @@
-
 const express = require('express');
 const router = express.Router();
 const asyncHandler = (handler) => {
@@ -164,6 +163,8 @@ router.post(
 // ========================================
 // CUSTOMER ORDERS
 // ========================================
+
+router.get('/commerce/shipping', asyncHandler(orderController.getShippingConfig));
 
 router.post(
   '/orders',
