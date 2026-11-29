@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import toast from 'react-hot-toast';
+import { productAPI } from '../services/api';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Trash2,
@@ -25,6 +28,55 @@ export default function CartPage() {
   } = useCartStore();
 
   const navigate = useNavigate();
+  const [checking, setChecking] = useState(false);
+
+  const stockOf = (item) => {
+    if (item.inStock === false || item.manualInStock === false) return 0;
+    const stock = item.availableQuantity ?? item.stockQuantity;
+    return Number.isSafeInteger(stock) && stock >= 0 ? stock : null;
+  };
+  const productTotal = (item) => items.filter(row =>
+    String(row.productId) === String(item.productId)
+  ).reduce((sum, row) => sum + Number(row.qty), 0);
+  const canIncrease = (item) => {
+    const stock = stockOf(item);
+    return Number(item.qty) < 20 && (stock === null || productTotal(item) < stock);
+  };
+  const handleCheckout = async () => {
+    if (checking) return;
+    setChecking(true);
+    const snapshot = useCartStore.getState().items;
+    try {
+      if (!snapshot.length || snapshot.length > 100) throw new Error('Please review your cart.');
+      const groups = new Map();
+      for (const item of snapshot) {
+        if (!item.slug || !Number.isSafeInteger(Number(item.qty)) || Number(item.qty) < 1 || Number(item.qty) > 20) {
+          throw new Error('Please review your cart quantities and products.');
+        }
+        if (!groups.has(item.slug)) groups.set(item.slug, []);
+        groups.get(item.slug).push(item);
+      }
+      // Sequential requests avoid a large burst against the API rate limiter.
+      const totals = new Map();
+      for (const [slug, rows] of groups) {
+        const response = await productAPI.getBySlug(slug);
+        const product = response?.data?.product;
+        if (!product || product.slug !== slug || !product._id) throw new Error('A product is no longer available.');
+        const id = String(product._id);
+        const stock = stockOf(product);
+        const total = (totals.get(id) || 0) + rows.reduce((sum, row) => sum + Number(row.qty), 0);
+        totals.set(id, total);
+        if (stock === null || stock < total) throw new Error(`${product.name}: insufficient or unverified stock. Please adjust your cart.`);
+        if (rows.some(row => Number(row.price) !== Number(product.price))) throw new Error(`${product.name}: price changed. Please remove and add the product again.`);
+      }
+      if (useCartStore.getState().items !== snapshot) throw new Error('Cart changed. Please try again.');
+      navigate('/checkout');
+    } catch (error) {
+      toast.error(error.response?.status === 404 ? 'A product is no longer available. Please review your cart.' : error.response || error.code ? 'Unable to verify stock. Please try again.' : error.message || 'Unable to verify stock.');
+    } finally {
+      setChecking(false);
+    }
+  };
 
   /* =========================================================
      CART CALCULATION
@@ -75,7 +127,7 @@ export default function CartPage() {
     '';
 
   const handleDecrease = (item) => {
-    const id = getProductId(item);
+    const id = item.variantKey || getProductId(item);
 
     if (!id) return;
 
@@ -91,9 +143,9 @@ export default function CartPage() {
   };
 
   const handleIncrease = (item) => {
-    const id = getProductId(item);
+    const id = item.variantKey || getProductId(item);
 
-    if (!id) return;
+    if (!id || !canIncrease(item)) return;
 
     updateQty(
       id,
@@ -102,7 +154,7 @@ export default function CartPage() {
   };
 
   const handleRemove = (item) => {
-    const id = getProductId(item);
+    const id = item.variantKey || getProductId(item);
 
     if (!id) return;
 
@@ -290,7 +342,7 @@ export default function CartPage() {
                 return (
                   <article
                     key={
-                      productId ||
+                      item.variantKey || productId ||
                       `${item.name}-${index}`
                     }
                     className="zc-cart-item"
@@ -388,6 +440,9 @@ export default function CartPage() {
 
                       </div>
 
+                      <p className="zc-stock-note" role="status">
+                        {stockOf(item) === 0 ? 'Out of stock (last known)' : stockOf(item) === null ? 'Stock checked before checkout' : productTotal(item) > stockOf(item) ? `Reduce quantity: last known stock ${stockOf(item)}` : `${stockOf(item)} units available (last checked)`}
+                      </p>
                       {/* QTY */}
 
                       <div className="zc-qty">
@@ -411,6 +466,7 @@ export default function CartPage() {
                           onClick={() =>
                             handleIncrease(item)
                           }
+                          disabled={!canIncrease(item) || checking}
                           aria-label="Increase quantity"
                         >
                           <Plus size={13} />
@@ -638,14 +694,13 @@ export default function CartPage() {
               <button
                 type="button"
                 className="zc-checkout-btn"
-                onClick={() =>
-                  navigate('/checkout')
-                }
+                onClick={handleCheckout}
+                disabled={checking}
               >
 
                 <ShoppingBag size={16} />
 
-                PROCEED TO CHECKOUT
+                {checking ? 'CHECKING STOCK...' : 'PROCEED TO CHECKOUT'}
 
               </button>
 
@@ -960,6 +1015,8 @@ function CartStyles() {
         cursor:pointer;
       }
 
+      .zc-stock-note { font-size: 10px; color: #71675f; margin: 8px 0 0; }
+      .zc-qty button:disabled, .zc-checkout-btn:disabled { opacity: .5; cursor: not-allowed; }
       .zc-qty button:hover {
         background:#f3e7d8;
       }

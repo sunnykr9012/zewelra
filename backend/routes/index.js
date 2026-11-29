@@ -1,6 +1,13 @@
 
 const express = require('express');
 const router = express.Router();
+const asyncHandler = (handler) => {
+  return (req, res, next) => {
+    return Promise.resolve()
+      .then(() => handler(req, res, next))
+      .catch(next);
+  };
+};
 
 const productController = require('../controllers/productController');
 const authController = require('../controllers/authController');
@@ -36,42 +43,42 @@ const {
 router.post(
   '/auth/register',
   registerLimiter,
-  authController.register
+  asyncHandler(authController.register)
 );
 
 router.post(
   '/auth/login',
   loginLimiter,
-  authController.login
+  asyncHandler(authController.login)
 );
 
 router.post(
   '/auth/google',
   googleLimiter,
-  authController.googleLogin
+  asyncHandler(authController.googleLogin)
 );
 
 router.post(
   '/auth/logout',
-  authController.logout
+  asyncHandler(authController.logout)
 );
 
 router.get(
   '/auth/me',
   protect,
-  authController.getMe
+  asyncHandler(authController.getMe)
 );
 
 router.put(
   '/auth/profile',
   protect,
-  authController.updateProfile
+  asyncHandler(authController.updateProfile)
 );
 
 router.post(
   '/auth/wishlist/:productId',
   protect,
-  authController.toggleWishlist
+  asyncHandler(authController.toggleWishlist)
 );
 
 // ========================================
@@ -89,28 +96,28 @@ router.get(
 
 router.get(
   '/products',
-  productController.getProducts
+  asyncHandler(productController.getProducts)
 );
 
 router.get(
   '/products/featured',
-  productController.getFeatured
+  asyncHandler(productController.getFeatured)
 );
 
 router.get(
   '/products/categories',
-  productController.getCategories
+  asyncHandler(productController.getCategories)
 );
 
 router.get(
   '/products/:slug',
-  productController.getProduct
+  asyncHandler(productController.getProduct)
 );
 
 router.post(
   '/products/:id/review',
   protect,
-  productController.addReview
+  asyncHandler(productController.addReview)
 );
 
 // ========================================
@@ -120,12 +127,12 @@ router.post(
 router.post(
   '/newsletter/subscribe',
   newsletterLimiter,
-  siteController.subscribe
+  asyncHandler(siteController.subscribe)
 );
 
 router.get(
   '/site/stats',
-  siteController.getStats
+  asyncHandler(siteController.getStats)
 );
 
 // ========================================
@@ -135,13 +142,13 @@ router.get(
 router.post(
   '/contact',
   contactLimiter,
-  inquiryController.createContact
+  asyncHandler(inquiryController.createContact)
 );
 
 router.post(
   '/custom-requests',
   customRequestLimiter,
-  inquiryController.createCustomRequest
+  asyncHandler(inquiryController.createCustomRequest)
 );
 
 // ========================================
@@ -151,7 +158,7 @@ router.post(
 router.post(
   '/orders/track',
   trackingLimiter,
-  orderController.trackOrder
+  asyncHandler(orderController.trackOrder)
 );
 
 // ========================================
@@ -161,19 +168,19 @@ router.post(
 router.post(
   '/orders',
   protect,
-  orderController.createOrder
+  asyncHandler(orderController.createOrder)
 );
 
 router.get(
   '/orders/my',
   protect,
-  orderController.getMyOrders
+  asyncHandler(orderController.getMyOrders)
 );
 
 router.get(
   '/orders/:id',
   protect,
-  orderController.getOrder
+  asyncHandler(orderController.getOrder)
 );
 
 // ========================================
@@ -184,21 +191,21 @@ router.get(
   '/admin/dashboard',
   protect,
   adminOnly,
-  orderController.getDashboard
+  asyncHandler(orderController.getDashboard)
 );
 
 router.get(
   '/admin/orders',
   protect,
   adminOnly,
-  orderController.getAllOrders
+  asyncHandler(orderController.getAllOrders)
 );
 
 router.put(
   '/admin/orders/:id/status',
   protect,
   adminOnly,
-  orderController.updateOrderStatus
+  asyncHandler(orderController.updateOrderStatus)
 );
 
 // ========================================
@@ -210,7 +217,7 @@ router.post(
   protect,
   adminOnly,
   upload.array('images', 5),
-  productController.createProduct
+  asyncHandler(productController.createProduct)
 );
 
 router.put(
@@ -218,14 +225,14 @@ router.put(
   protect,
   adminOnly,
   upload.array('images', 5),
-  productController.updateProduct
+  asyncHandler(productController.updateProduct)
 );
 
 router.delete(
   '/admin/products/:id',
   protect,
   adminOnly,
-  productController.deleteProduct
+  asyncHandler(productController.deleteProduct)
 );
 
 // ========================================
@@ -236,14 +243,14 @@ router.get(
   '/admin/contacts',
   protect,
   adminOnly,
-  inquiryController.getContacts
+  asyncHandler(inquiryController.getContacts)
 );
 
 router.patch(
   '/admin/contacts/:id',
   protect,
   adminOnly,
-  inquiryController.updateContact
+  asyncHandler(inquiryController.updateContact)
 );
 
 // ========================================
@@ -254,14 +261,14 @@ router.get(
   '/admin/custom-requests',
   protect,
   adminOnly,
-  inquiryController.getCustomRequests
+  asyncHandler(inquiryController.getCustomRequests)
 );
 
 router.patch(
   '/admin/custom-requests/:id',
   protect,
   adminOnly,
-  inquiryController.updateCustomRequest
+  asyncHandler(inquiryController.updateCustomRequest)
 );
 
 // ========================================
@@ -272,14 +279,14 @@ router.get(
   '/admin/users',
   protect,
   adminOnly,
-  adminController.getUsers
+  asyncHandler(adminController.getUsers)
 );
 
 router.patch(
   '/admin/users/:id/role',
   protect,
   adminOnly,
-  adminController.updateUserRole
+  asyncHandler(adminController.updateUserRole)
 );
 
 // ========================================
@@ -290,14 +297,14 @@ router.get(
   '/admin/newsletter',
   protect,
   adminOnly,
-  adminController.getNewsletterSubscribers
+  asyncHandler(adminController.getNewsletterSubscribers)
 );
 
 router.patch(
   '/admin/newsletter/:id',
   protect,
   adminOnly,
-  adminController.updateNewsletterSubscriber
+  asyncHandler(adminController.updateNewsletterSubscriber)
 );
 
 module.exports = router;

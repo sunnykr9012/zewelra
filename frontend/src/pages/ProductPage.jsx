@@ -82,68 +82,35 @@ export default function ProductPage() {
      API
   ====================================================== */
 
-  const {
-    data: apiProduct,
-  } = useQuery({
-    queryKey: [
-      'product',
-      slug,
-    ],
-
+  const { data: product, isPending, isError, error, refetch } = useQuery({
+    queryKey: ['product', slug],
     queryFn: async () => {
-      try {
-        const response =
-          await productAPI.getBySlug(
-            slug
-          );
-
-        return (
-          response?.data?.product ||
-          null
-        );
-      } catch (error) {
-        console.warn(
-          'Product API unavailable. Showing demo product.',
-          error
-        );
-
-        return null;
-      }
+      const response = await productAPI.getBySlug(slug);
+      const result = response?.data?.product;
+      if (!result || result.slug !== slug) throw new Error('Product unavailable');
+      return result;
     },
-
     retry: false,
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
   });
 
-  /* ======================================================
-     FALLBACK
-  ====================================================== */
-
-  const fallbackProduct =
-    fallbackProducts.find(
-      (item) =>
-        item.slug === slug
-    ) ||
-    fallbackProducts[0];
-
-  const product =
-    apiProduct ||
-    fallbackProduct;
-
-  const images =
-    useMemo(() => {
-      if (
-        product?.images?.length
-      ) {
-        return product.images;
-      }
-
-      return [
-        {
-          full: localProducts[0]?.images?.[0]?.full,
-          thumb: localProducts[0]?.images?.[0]?.thumb,
-        },
-      ];
-    }, [product]);
+  const cartItems = useCartStore((state) => state.items);
+  const stock = product?.availableQuantity ?? product?.stockQuantity;
+  const stockKnown = Number.isSafeInteger(stock) && stock >= 0;
+  const available = !isError && product?.inStock === true && product?.manualInStock !== false && stockKnown && stock > 0;
+  const productId = product?.productId || product?._id || product?.id || product?.slug;
+  const matchingItems = cartItems.filter(item => productId && String(item.productId) === String(productId));
+  const inCart = matchingItems.reduce((sum, item) => sum + Number(item.qty || 0), 0);
+  const variantQty = matchingItems.filter(item => (item.selectedPurity || '') === selectedPurity && (item.selectedSize || '') === selectedSize).reduce((sum, item) => sum + Number(item.qty || 0), 0);
+  const maxQty = available ? Math.max(0, Math.min(20 - variantQty, stock - inCart)) : 0;
+  const canPurchase = available && maxQty > 0 && qty >= 1 && qty <= maxQty;
+  const stockLabel = !stockKnown || isError ? 'Stock unavailable' : !available ? 'Out of Stock' : stock <= 3 ? `Only ${stock} left` : `In Stock (${stock})`;
+  const images = useMemo(() => Array.isArray(product?.images) ? product.images : [], [product]);
+  useEffect(() => {
+    setQty(current => Math.max(1, Math.min(current, maxQty)));
+  }, [maxQty]);
 
   const price =
     Number(
@@ -210,63 +177,18 @@ export default function ProductPage() {
   ====================================================== */
 
   const handleAddToCart = () => {
-    if (
-      !product?.inStock
-    ) {
-      toast.error(
-        'This product is currently out of stock.'
-      );
-
-      return;
+    if (!canPurchase) {
+      toast.error('Requested quantity is unavailable. Please check stock.');
+      return false;
     }
-
-    const cartProduct = {
-      ...product,
-
-      selectedPurity,
-
-      selectedSize,
-    };
-
-    addItem(
-      cartProduct,
-      qty
-    );
-
-    toast.success(
-      `${product.name} added to cart! 🛍️`
-    );
+    const added = addItem({ ...product, selectedPurity, selectedSize }, qty);
+    if (added !== true) return false;
+    toast.success(`${product.name} added to cart!`);
+    return true;
   };
 
-  /* ======================================================
-     BUY NOW
-  ====================================================== */
-
   const handleBuyNow = () => {
-    if (
-      !product?.inStock
-    ) {
-      toast.error(
-        'This product is currently out of stock.'
-      );
-
-      return;
-    }
-
-    const cartProduct = {
-      ...product,
-
-      selectedPurity,
-
-      selectedSize,
-    };
-
-    addItem(
-      cartProduct,
-      qty
-    );
-
-    navigate('/cart');
+    if (handleAddToCart()) navigate('/cart');
   };
 
   /* ======================================================
@@ -372,23 +294,14 @@ export default function ProductPage() {
       );
     };
 
-  if (!product) {
+  if (isPending || isError || !product) {
+    const notFound = error?.response?.status === 404;
     return (
-      <div className="zpd-product-not-found">
-
+      <div className="zpd-product-not-found" style={{ minHeight: '65vh', display: 'grid', placeContent: 'center', justifyItems: 'center', gap: 15, textAlign: 'center' }}>
         <Gem size={46} />
-
-        <h2>
-          Product not found
-        </h2>
-
-        <Link
-          to="/collections"
-          className="zpd-primary-btn"
-        >
-          Explore Collection
-        </Link>
-
+        <h2>{isPending ? 'Loading product…' : notFound ? 'Product not found' : 'Unable to load product'}</h2>
+        {!isPending && !notFound && <button type="button" onClick={() => refetch()}>Try again</button>}
+        <Link to="/collections" className="zpd-primary-btn">Explore Collection</Link>
       </div>
     );
   }
@@ -843,15 +756,11 @@ export default function ProductPage() {
 
                     <strong
                       className={
-                        product.inStock
-                          ? 'zpd-stock'
-                          : 'zpd-out-stock'
+                        available ? 'zpd-stock' : 'zpd-out-stock'
                       }
                     >
 
-                      {product.inStock
-                        ? 'In Stock'
-                        : 'Out of Stock'}
+                      {stockLabel}
 
                     </strong>
 
@@ -1001,18 +910,9 @@ export default function ProductPage() {
 
                   <button
                     type="button"
-                    onClick={() =>
-                      setQty(
-                        (
-                          current
-                        ) =>
-                          Math.max(
-                            1,
-                            current -
-                              1
-                          )
-                      )
-                    }
+                    disabled={qty <= 1 || !available}
+                    aria-label="Decrease quantity"
+                    onClick={() => setQty(current => Math.max(1, current - 1))}
                   >
 
                     <Minus
@@ -1027,15 +927,9 @@ export default function ProductPage() {
 
                   <button
                     type="button"
-                    onClick={() =>
-                      setQty(
-                        (
-                          current
-                        ) =>
-                          current +
-                          1
-                      )
-                    }
+                    disabled={!available || qty >= maxQty}
+                    aria-label="Increase quantity"
+                    onClick={() => setQty(current => Math.min(maxQty, current + 1))}
                   >
 
                     <Plus
@@ -1052,6 +946,7 @@ export default function ProductPage() {
                   ACTIONS
               ================================= */}
 
+              {available && inCart > 0 && <p role="status" style={{ fontSize: 12, marginBottom: 10 }}>{inCart} already in your cart. {maxQty} more available for this selection.</p>}
               <div className="zpd-actions">
 
                 <button
@@ -1060,16 +955,14 @@ export default function ProductPage() {
                   onClick={
                     handleAddToCart
                   }
-                  disabled={
-                    !product.inStock
-                  }
+                  disabled={!canPurchase}
                 >
 
                   <ShoppingBag
                     size={17}
                   />
 
-                  ADD TO CART
+                  {available ? (maxQty > 0 ? 'ADD TO CART' : 'CART LIMIT REACHED') : 'UNAVAILABLE'}
 
                 </button>
 
@@ -1079,11 +972,9 @@ export default function ProductPage() {
                   onClick={
                     handleBuyNow
                   }
-                  disabled={
-                    !product.inStock
-                  }
+                  disabled={!canPurchase}
                 >
-                  BUY NOW
+                  {available ? 'BUY NOW' : 'UNAVAILABLE'}
                 </button>
 
               </div>
@@ -2307,6 +2198,8 @@ export default function ProductPage() {
 
           place-items:center;
         }
+
+        .zpd-qty button:disabled { opacity: .45; cursor: not-allowed; }
 
         .zpd-qty button {
           border:0;

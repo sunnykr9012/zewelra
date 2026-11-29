@@ -1,20 +1,49 @@
+
 const mongoose = require('mongoose');
 
 const orderItemSchema = new mongoose.Schema({
-  product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
+  product: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Product',
+    required: true,
+  },
   name: String,
   image: String,
   price: Number,
-  qty: Number,
-  selectedPurity: { type: String, default: '' },
-  selectedSize: { type: String, default: '' },
+  qty: {
+    type: Number,
+    required: true,
+    min: 1,
+    validate: {
+      validator: Number.isInteger,
+      message: 'Order quantity must be a whole number',
+    },
+  },
+  selectedPurity: {
+    type: String,
+    default: '',
+  },
+  selectedSize: {
+    type: String,
+    default: '',
+  },
 });
 
 const orderSchema = new mongoose.Schema({
-  user: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-  guestEmail: String, // For guest checkout
-  orderNumber: { type: String, unique: true },
+  user: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+  },
+
+  guestEmail: String,
+
+  orderNumber: {
+    type: String,
+    unique: true,
+  },
+
   items: [orderItemSchema],
+
   shippingAddress: {
     name: String,
     phone: String,
@@ -23,25 +52,84 @@ const orderSchema = new mongoose.Schema({
     state: String,
     pincode: String,
   },
-  itemsPrice: { type: Number, required: true },
-  shippingPrice: { type: Number, default: 0 },
-  totalPrice: { type: Number, required: true },
-  paymentMethod: { type: String, default: 'COD' },
-  paymentStatus: { type: String, enum: ['pending', 'paid', 'failed'], default: 'pending' },
+
+  itemsPrice: {
+    type: Number,
+    required: true,
+  },
+
+  shippingPrice: {
+    type: Number,
+    default: 0,
+  },
+
+  totalPrice: {
+    type: Number,
+    required: true,
+  },
+
+  paymentMethod: {
+    type: String,
+    default: 'COD',
+  },
+
+  paymentStatus: {
+    type: String,
+    enum: ['pending', 'paid', 'failed'],
+    default: 'pending',
+  },
+
   orderStatus: {
     type: String,
-    enum: ['confirmed', 'processing', 'shipped', 'out_for_delivery', 'delivered', 'cancelled'],
+    enum: [
+      'confirmed',
+      'processing',
+      'shipped',
+      'out_for_delivery',
+      'delivered',
+      'cancelled',
+    ],
     default: 'confirmed',
   },
+
+  // Inventory management
+  inventoryDeducted: {
+    type: Boolean,
+    default: false,
+  },
+
+  inventoryDeductedAt: {
+    type: Date,
+    default: null,
+  },
+
+  inventoryRestored: {
+    type: Boolean,
+    default: false,
+  },
+
+  inventoryRestoredAt: {
+    type: Date,
+    default: null,
+  },
+
   trackingNumber: String,
+
   deliveredAt: Date,
-}, { timestamps: true });
+
+}, {
+  timestamps: true,
+});
 
 // Auto-generate order number
 orderSchema.pre('save', function (next) {
   if (!this.orderNumber) {
-    this.orderNumber = 'ZW' + Date.now() + Math.floor(Math.random() * 1000);
+    this.orderNumber =
+      'ZW' +
+      Date.now() +
+      Math.floor(Math.random() * 1000);
   }
+
   next();
 });
 

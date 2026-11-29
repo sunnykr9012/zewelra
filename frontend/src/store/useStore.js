@@ -1,5 +1,67 @@
+
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import toast from 'react-hot-toast';
+
+/* =========================================================
+   INVENTORY CONFIGURATION
+========================================================= */
+
+const MAX_QTY = 20;
+
+const MAX_CART_ITEMS = 100;
+
+/* =========================================================
+   INVENTORY HELPERS
+========================================================= */
+
+const stockOf = (product) => {
+  if (
+    product.inStock === false ||
+    product.manualInStock === false
+  ) {
+    return 0;
+  }
+
+  const quantity =
+    product.availableQuantity ??
+    product.stockQuantity;
+
+  return Number.isSafeInteger(quantity) &&
+    quantity >= 0
+    ? quantity
+    : null;
+};
+
+const sameProduct = (a, b) =>
+  String(a.productId) === String(b.productId);
+
+const validQty = (quantity) =>
+  Number.isSafeInteger(quantity) &&
+  quantity >= 1 &&
+  quantity <= MAX_QTY;
+
+const reject = (message) => {
+  toast.error(message);
+  return false;
+};
+
+const findItem = (items, id) => {
+  const variant = items.find(
+    (item) => item.variantKey === id
+  );
+
+  if (variant) return variant;
+
+  const matches = items.filter(
+    (item) =>
+      String(item.productId) === String(id)
+  );
+
+  return matches.length === 1
+    ? matches[0]
+    : undefined;
+};
 
 /* =========================================================
    CART STORE
@@ -9,6 +71,7 @@ import { persist } from 'zustand/middleware';
 export const useCartStore = create(
   persist(
     (set, get) => ({
+
       /* =========================
          STATE
       ========================= */
@@ -20,7 +83,7 @@ export const useCartStore = create(
       ========================= */
 
       addItem: (product, qty = 1) => {
-        if (!product) return;
+        if (!product) return false;
 
         const productId =
           product.productId ||
@@ -29,29 +92,28 @@ export const useCartStore = create(
           product.slug;
 
         if (!productId) {
-          console.error(
-            'Unable to add product: product ID missing',
-            product
-          );
-
-          return;
+          return reject('Product ID missing');
         }
 
-        const quantity = Math.max(
-          1,
-          Number(qty) || 1
-        );
+        const quantity = Number(qty);
 
-        const currentItems = get().items;
+        if (!validQty(quantity)) {
+          return reject(
+            'Select a whole quantity from 1 to 20'
+          );
+        }
 
-        /*
-         * Purity / size ko cart identity me include kar rahe hain.
-         *
-         * Example:
-         * Same product colour A size 8
-         * and same product colour B size 10
-         * separate cart rows banenge.
-         */
+        const stock = stockOf(product);
+
+        if (stock === 0) {
+          return reject(
+            'This product is out of stock'
+          );
+        }
+
+        /* =========================
+           PRODUCT VARIANTS
+        ========================= */
 
         const selectedPurity =
           product.selectedPurity ||
@@ -59,8 +121,7 @@ export const useCartStore = create(
           '';
 
         const selectedSize =
-          product.selectedSize ||
-          '';
+          product.selectedSize || '';
 
         const variantKey = [
           String(productId),
@@ -68,37 +129,60 @@ export const useCartStore = create(
           selectedSize,
         ].join('-');
 
-        const existingItem =
-          currentItems.find(
-            (item) =>
-              item.variantKey === variantKey
-          );
+        const items = get().items;
+
+        const existingItem = items.find(
+          (item) =>
+            item.variantKey === variantKey
+        );
 
         /* =========================
-           EXISTING ITEM
+           COMBINED STOCK VALIDATION
         ========================= */
 
-        if (existingItem) {
-          set({
-            items: currentItems.map(
-              (item) =>
-                item.variantKey === variantKey
-                  ? {
-                      ...item,
+        const totalProductQuantity = items
+          .filter((item) =>
+            sameProduct(item, { productId })
+          )
+          .reduce(
+            (total, item) =>
+              total + Number(item.qty),
+            0
+          );
 
-                      qty:
-                        Number(item.qty || 1) +
-                        quantity,
-                    }
-                  : item
-            ),
-          });
+        if (
+          stock !== null &&
+          totalProductQuantity + quantity > stock
+        ) {
+          return reject(
+            `Only ${stock} units available across all variants`
+          );
+        }
 
-          return;
+        const existingQuantity = existingItem
+          ? Number(existingItem.qty)
+          : 0;
+
+        if (
+          existingQuantity + quantity >
+          MAX_QTY
+        ) {
+          return reject(
+            'Maximum 20 units per cart line'
+          );
+        }
+
+        if (
+          !existingItem &&
+          items.length >= MAX_CART_ITEMS
+        ) {
+          return reject(
+            'Maximum 100 cart lines allowed'
+          );
         }
 
         /* =========================
-           IMAGE
+           PRODUCT IMAGE
         ========================= */
 
         const image =
@@ -113,7 +197,7 @@ export const useCartStore = create(
           '';
 
         /* =========================
-           NEW CART ITEM
+           CART ITEM DATA
         ========================= */
 
         const cartItem = {
@@ -126,12 +210,10 @@ export const useCartStore = create(
             'Zewelra Jewellery',
 
           slug:
-            product.slug ||
-            '',
+            product.slug || '',
 
           category:
-            product.category ||
-            '',
+            product.category || '',
 
           price:
             Number(product.price) || 0,
@@ -151,79 +233,146 @@ export const useCartStore = create(
           selectedSize,
 
           metal:
-            product.metal ||
-            '',
+            product.metal || '',
 
           weight:
-            product.weight ||
-            '',
+            product.weight || '',
 
           badge:
-            product.badge ||
-            '',
+            product.badge || '',
 
           inStock:
-            product.inStock !== false,
+            product.inStock !== false &&
+            stock !== 0,
 
-          qty:
-            quantity,
+          stockQuantity: stock,
+
+          qty: quantity,
         };
+
+        /* =========================
+           REFRESH PRODUCT STOCK
+        ========================= */
+
+        const refreshedItems = items.map(
+          (item) =>
+            sameProduct(item, cartItem)
+              ? {
+                  ...item,
+                  stockQuantity: stock,
+                  inStock: cartItem.inStock,
+                }
+              : item
+        );
+
+        /* =========================
+           EXISTING CART ITEM
+        ========================= */
+
+        if (existingItem) {
+          set({
+            items: refreshedItems.map(
+              (item) =>
+                item.variantKey === variantKey
+                  ? {
+                      ...item,
+                      ...cartItem,
+                      qty:
+                        Number(item.qty) +
+                        quantity,
+                    }
+                  : item
+            ),
+          });
+
+          return true;
+        }
+
+        /* =========================
+           NEW CART ITEM
+        ========================= */
 
         set({
           items: [
-            ...currentItems,
+            ...refreshedItems,
             cartItem,
           ],
         });
+
+        return true;
       },
 
       /* =========================
          UPDATE QUANTITY
       ========================= */
 
-      updateQty: (
-        id,
-        qty
-      ) => {
-        const quantity =
-          Number(qty);
+      updateQty: (id, qty) => {
+        const items = get().items;
 
-        if (
-          !Number.isFinite(quantity)
-        ) {
-          return;
+        const item = findItem(items, id);
+
+        if (!item) {
+          return false;
         }
 
+        const quantity = Number(qty);
+
+        if (quantity === 0) {
+          return get().removeItem(id);
+        }
+
+        if (!validQty(quantity)) {
+          return reject(
+            'Select a whole quantity from 1 to 20'
+          );
+        }
+
+        const stock = stockOf(item);
+
+        /* =========================
+           CHECK OTHER VARIANTS
+        ========================= */
+
+        const otherVariantsQuantity = items
+          .filter(
+            (currentItem) =>
+              currentItem !== item &&
+              sameProduct(currentItem, item)
+          )
+          .reduce(
+            (total, currentItem) =>
+              total + Number(currentItem.qty),
+            0
+          );
+
         /*
-         * CartPage variantKey bheje to usko use karo.
-         * Old cart ke liye productId support bhi rakha hai.
+         * Quantity reduction is allowed even
+         * when stock has decreased.
          */
 
-        if (quantity < 1) {
-          get().removeItem(id);
-
-          return;
+        if (
+          quantity > Number(item.qty) &&
+          stock !== null &&
+          otherVariantsQuantity + quantity > stock
+        ) {
+          return reject(
+            `Only ${stock} units available across all variants`
+          );
         }
 
         set({
-          items:
-            get().items.map(
-              (item) => {
-                const matches =
-                  item.variantKey === id ||
-                  item.productId === id;
-
-                return matches
-                  ? {
-                      ...item,
-
-                      qty:
-                        quantity,
-                    }
-                  : item;
-              }
-            ),
+          items: items.map(
+            (currentItem) =>
+              currentItem === item
+                ? {
+                    ...currentItem,
+                    qty: quantity,
+                  }
+                : currentItem
+          ),
         });
+
+        return true;
       },
 
       /* =========================
@@ -231,14 +380,22 @@ export const useCartStore = create(
       ========================= */
 
       removeItem: (id) => {
+        const items = get().items;
+
+        const item = findItem(items, id);
+
+        if (!item) {
+          return false;
+        }
+
         set({
-          items:
-            get().items.filter(
-              (item) =>
-                item.variantKey !== id &&
-                item.productId !== id
-            ),
+          items: items.filter(
+            (currentItem) =>
+              currentItem !== item
+          ),
         });
+
+        return true;
       },
 
       /* =========================
@@ -257,15 +414,9 @@ export const useCartStore = create(
 
       getCartCount: () => {
         return get().items.reduce(
-          (
-            total,
-            item
-          ) =>
+          (total, item) =>
             total +
-            Math.max(
-              1,
-              Number(item.qty) || 1
-            ),
+            (Number(item.qty) || 1),
           0
         );
       },
@@ -276,26 +427,16 @@ export const useCartStore = create(
 
       getSubtotal: () => {
         return get().items.reduce(
-          (
-            total,
-            item
-          ) => {
+          (total, item) => {
             const price =
-              Number(
-                item.price
-              ) || 0;
+              Number(item.price) || 0;
 
-            const qty =
-              Math.max(
-                1,
-                Number(
-                  item.qty
-                ) || 1
-              );
+            const quantity =
+              Number(item.qty) || 1;
 
             return (
               total +
-              price * qty
+              price * quantity
             );
           },
           0
@@ -307,7 +448,9 @@ export const useCartStore = create(
       ========================= */
 
       getShippingPrice: () => {
-        const subtotal = get().getSubtotal();
+        const subtotal =
+          get().getSubtotal();
+
         return subtotal >= 999
           ? 0
           : subtotal > 0
@@ -326,27 +469,62 @@ export const useCartStore = create(
         const shipping =
           get().getShippingPrice();
 
-        return (
-          subtotal +
-          shipping
-        );
+        return subtotal + shipping;
       },
     }),
 
+    /* =========================
+       PERSIST CONFIGURATION
+    ========================= */
+
     {
-      name:
-        'zewelra-cart',
+      name: 'zewelra-cart',
 
       version: 2,
 
-      /*
-       * Sirf actual cart data persist hoga.
-       * Functions localStorage me save nahi hote.
-       */
-
       partialize: (state) => ({
-        items:
-          state.items,
+        items: state.items,
+      }),
+
+      /* =========================
+         OLD CART COMPATIBILITY
+      ========================= */
+
+      merge: (persisted, current) => ({
+        ...current,
+
+        items: Array.isArray(
+          persisted?.items
+        )
+          ? persisted.items
+              .filter(
+                (item) =>
+                  item && item.productId
+              )
+              .map((item) => ({
+                ...item,
+
+                variantKey:
+                  item.variantKey ||
+                  [
+                    String(item.productId),
+                    item.selectedPurity || '',
+                    item.selectedSize || '',
+                  ].join('-'),
+
+                qty: Math.min(
+                  MAX_QTY,
+                  Math.max(
+                    1,
+                    Math.floor(
+                      Number(item.qty) || 1
+                    )
+                  )
+                ),
+
+                stockQuantity: stockOf(item),
+              }))
+          : [],
       }),
     }
   )
@@ -359,6 +537,7 @@ export const useCartStore = create(
 export const useAuthStore = create(
   persist(
     (set) => ({
+
       /* =========================
          STATE
       ========================= */
@@ -373,10 +552,7 @@ export const useAuthStore = create(
          LOGIN / SET AUTH
       ========================= */
 
-      setAuth: (
-        user,
-        token
-      ) => {
+      setAuth: (user, token) => {
         if (token) {
           localStorage.setItem(
             'token',
@@ -390,10 +566,7 @@ export const useAuthStore = create(
           token,
 
           isAuthenticated:
-            Boolean(
-              user &&
-              token
-            ),
+            Boolean(user && token),
         });
       },
 
@@ -419,9 +592,7 @@ export const useAuthStore = create(
          UPDATE USER
       ========================= */
 
-      updateUser: (
-        user
-      ) => {
+      updateUser: (user) => {
         set({
           user,
         });
@@ -429,19 +600,14 @@ export const useAuthStore = create(
     }),
 
     {
-      name:
-        'zewelra-auth',
+      name: 'zewelra-auth',
 
       version: 1,
 
-      partialize: (
-        state
-      ) => ({
-        user:
-          state.user,
+      partialize: (state) => ({
+        user: state.user,
 
-        token:
-          state.token,
+        token: state.token,
 
         isAuthenticated:
           state.isAuthenticated,
@@ -457,59 +623,54 @@ export const useAuthStore = create(
 
 export const useUIStore = create(
   (set) => ({
-    isMobileMenuOpen:
-      false,
 
-    isSearchOpen:
-      false,
+    isMobileMenuOpen: false,
 
-    isCartOpen:
-      false,
+    isSearchOpen: false,
 
-    toggleMobileMenu:
-      () =>
-        set(
-          (
-            state
-          ) => ({
-            isMobileMenuOpen:
-              !state.isMobileMenuOpen,
-          })
-        ),
+    isCartOpen: false,
 
-    toggleSearch:
-      () =>
-        set(
-          (
-            state
-          ) => ({
-            isSearchOpen:
-              !state.isSearchOpen,
-          })
-        ),
+    /* =========================
+       MOBILE MENU
+    ========================= */
 
-    toggleCart:
-      () =>
-        set(
-          (
-            state
-          ) => ({
-            isCartOpen:
-              !state.isCartOpen,
-          })
-        ),
+    toggleMobileMenu: () =>
+      set((state) => ({
+        isMobileMenuOpen:
+          !state.isMobileMenuOpen,
+      })),
 
-    closeAll:
-      () =>
-        set({
-          isMobileMenuOpen:
-            false,
+    /* =========================
+       SEARCH
+    ========================= */
 
-          isSearchOpen:
-            false,
+    toggleSearch: () =>
+      set((state) => ({
+        isSearchOpen:
+          !state.isSearchOpen,
+      })),
 
-          isCartOpen:
-            false,
-        }),
+    /* =========================
+       CART
+    ========================= */
+
+    toggleCart: () =>
+      set((state) => ({
+        isCartOpen:
+          !state.isCartOpen,
+      })),
+
+    /* =========================
+       CLOSE ALL
+    ========================= */
+
+    closeAll: () =>
+      set({
+        isMobileMenuOpen: false,
+
+        isSearchOpen: false,
+
+        isCartOpen: false,
+      }),
   })
 );
