@@ -58,7 +58,7 @@ export default function Navbar() {
   const handleSearch = (e) => {
     e.preventDefault();
 
-    const value = searchQuery.trim();
+    const value = searchQuery.trim().slice(0, 100);
 
     if (!value) return;
 
@@ -252,10 +252,11 @@ export default function Navbar() {
             >
               <input
                 value={searchQuery}
+                maxLength={100}
                 onChange={(e) =>
                   setSearchQuery(e.target.value)
                 }
-                placeholder="Search jewellery..."
+                placeholder="Search jewellery or SKU..."
               />
 
               <button
@@ -348,10 +349,11 @@ export default function Navbar() {
               <input
                 type="text"
                 value={searchQuery}
+                maxLength={100}
                 onChange={(e) =>
                   setSearchQuery(e.target.value)
                 }
-                placeholder="Search necklaces, rings, earrings..."
+                placeholder="Search jewellery or SKU..."
                 autoFocus
               />
 

@@ -79,7 +79,7 @@ const ProductCard = ({ product }) => {
     setAdding(true);
 
     try {
-      addItem(product, 1);
+      if (addItem(product, 1) !== true) return;
 
       toast.success(
         `${product.name} added to cart! 🛍️`

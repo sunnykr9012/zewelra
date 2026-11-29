@@ -34,13 +34,6 @@ import { useCartStore } from '../store/useStore';
 import SmartImage from '../components/common/SmartImage';
 import ProductCard from '../components/product/ProductCard';
 
-import { localProducts } from '../data/products';
-
-/* =========================================================
-   FALLBACK PRODUCTS
-========================================================= */
-
-const fallbackProducts = localProducts;
 
 /* =========================================================
    PRODUCT PAGE
@@ -94,6 +87,18 @@ export default function ProductPage() {
     staleTime: 0,
     refetchOnMount: 'always',
     refetchOnWindowFocus: true,
+  });
+
+  const { data: relatedProducts = [], isError: relatedError } = useQuery({
+    queryKey: ['related-products', product?.category, slug],
+    enabled: Boolean(product?.category && !isError),
+    queryFn: async () => {
+      const { data } = await productAPI.getAll({ category: product.category, limit: 5 });
+      if (data?.success !== true || !Array.isArray(data.products)) throw new Error('Unable to load related products');
+      return data.products.filter(item => item.slug !== slug).slice(0, 4);
+    },
+    retry: false,
+    staleTime: 0,
   });
 
   const cartItems = useCartStore((state) => state.items);
@@ -570,13 +575,7 @@ export default function ProductPage() {
 
                 Product Code:
                 {' '}
-                ZW-
-                {String(
-                  product._id ||
-                    '001'
-                )
-                  .slice(-6)
-                  .toUpperCase()}
+                {product.sku || 'Not available'}
 
               </p>
 
@@ -1539,6 +1538,7 @@ export default function ProductPage() {
             RELATED PRODUCTS
         ========================================= */}
 
+        {!relatedError && relatedProducts.length > 0 && (
         <section className="zpd-related">
 
           <div className="zpd-shell">
@@ -1571,17 +1571,7 @@ export default function ProductPage() {
 
             <div className="zpd-related-grid">
 
-              {fallbackProducts
-                .filter(
-                  (item) =>
-                    item.slug !==
-                    product.slug
-                )
-                .slice(
-                  0,
-                  4
-                )
-                .map(
+              {relatedProducts.map(
                   (
                     item
                   ) => (
@@ -1603,6 +1593,7 @@ export default function ProductPage() {
           </div>
 
         </section>
+        )}
 
       </div>
 

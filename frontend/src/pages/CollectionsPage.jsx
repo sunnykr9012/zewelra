@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 
@@ -17,7 +17,7 @@ import { productAPI } from '../services/api';
 import ProductCard from '../components/product/ProductCard';
 import { ProductGridSkeleton } from '../components/common/Skeleton';
 
-import { localProducts } from '../data/products';
+
 
 /* =========================================================
    CATEGORIES
@@ -55,12 +55,6 @@ const sortOptions = [
 ];
 
 /* =========================================================
-   FALLBACK PRODUCTS
-========================================================= */
-
-const fallbackProducts = localProducts;
-
-/* =========================================================
    PAGE
 ========================================================= */
 
@@ -77,7 +71,7 @@ export default function CollectionsPage() {
     searchParams.get('sort') || '';
 
   const search =
-    searchParams.get('search') || '';
+    (searchParams.get('search') || '').trim().slice(0, 100);
 
   const min =
     searchParams.get('min') || '';
@@ -91,11 +85,12 @@ export default function CollectionsPage() {
   const forWhom =
     searchParams.get('forWhom') || '';
 
-  const page =
-    parseInt(
-      searchParams.get('page') || '1',
-      10
-    );
+  const requestedPage = Number(searchParams.get('page') || '1');
+  const page = Number.isSafeInteger(requestedPage) && requestedPage >= 1
+    ? Math.min(requestedPage, 10000) : 1;
+  const invalidPrice = [min, max].some(value =>
+    value !== '' && (!value.trim() || !Number.isFinite(Number(value)) || Number(value) < 0)
+  ) || (min !== '' && max !== '' && Number(min) > Number(max));
 
   /* ======================================================
      API
@@ -104,6 +99,9 @@ export default function CollectionsPage() {
   const {
     data: apiData,
     isLoading,
+    isError,
+    refetch,
+    isFetching,
   } = useQuery({
     queryKey: [
       'products',
@@ -120,33 +118,23 @@ export default function CollectionsPage() {
     ],
 
     queryFn: async () => {
-      try {
-        const response =
-          await productAPI.getAll({
-            category,
-            sort,
-            search,
-            min,
-            max,
-            occasion,
-            forWhom,
-            page,
-            limit: 12,
-          });
-
-        return response.data;
-      } catch (error) {
-        console.warn(
-          'Products API unavailable. Showing frontend demo collection.',
-          error
-        );
-
-        return null;
+      const params = Object.fromEntries(
+        Object.entries({ category, sort, search: search.trim(), min, max, occasion, forWhom, page, limit: 12 })
+          .filter(([, value]) => value !== '')
+      );
+      const { data } = await productAPI.getAll(params);
+      if (data?.success !== true || !Array.isArray(data.products)) {
+        throw new Error('Invalid product response');
       }
+      return data;
     },
-
+    enabled: !invalidPrice,
     retry: false,
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
   });
+
 
   /* ======================================================
      URL PARAM HELPER
@@ -187,165 +175,9 @@ export default function CollectionsPage() {
     );
   };
 
-  /* ======================================================
-     FRONTEND FALLBACK FILTERING
-  ====================================================== */
-
-  const fallbackFiltered =
-    useMemo(() => {
-      let result =
-        [...fallbackProducts];
-
-      if (category) {
-        result =
-          result.filter(
-            (product) =>
-              product.category
-                ?.toLowerCase() ===
-              category.toLowerCase()
-          );
-      }
-
-      if (search) {
-        const query =
-          search.toLowerCase();
-
-        result =
-          result.filter(
-            (product) =>
-              product.name
-                .toLowerCase()
-                .includes(query) ||
-              product.category
-                ?.toLowerCase()
-                .includes(query)
-          );
-      }
-
-      if (occasion) {
-        result =
-          result.filter(
-            (product) =>
-              (Array.isArray(product.occasion)
-                ? product.occasion.some((value) => value.toLowerCase() === occasion.toLowerCase())
-                : product.occasion?.toLowerCase() === occasion.toLowerCase())
-          );
-      }
-
-      if (forWhom) {
-        result =
-          result.filter(
-            (product) =>
-              (Array.isArray(product.forWhom)
-                ? product.forWhom.some((value) => value.toLowerCase() === forWhom.toLowerCase())
-                : product.forWhom?.toLowerCase() === forWhom.toLowerCase())
-          );
-      }
-
-      if (min) {
-        result =
-          result.filter(
-            (product) =>
-              Number(
-                product.price
-              ) >=
-              Number(min)
-          );
-      }
-
-      if (max) {
-        result =
-          result.filter(
-            (product) =>
-              Number(
-                product.price
-              ) <=
-              Number(max)
-          );
-      }
-
-      if (
-        sort ===
-        'price_low'
-      ) {
-        result.sort(
-          (a, b) =>
-            Number(
-              a.price
-            ) -
-            Number(
-              b.price
-            )
-        );
-      }
-
-      if (
-        sort ===
-        'price_high'
-      ) {
-        result.sort(
-          (a, b) =>
-            Number(
-              b.price
-            ) -
-            Number(
-              a.price
-            )
-        );
-      }
-
-      if (
-        sort ===
-        'rating'
-      ) {
-        result.sort(
-          (a, b) =>
-            Number(
-              b.rating
-            ) -
-            Number(
-              a.rating
-            )
-        );
-      }
-
-      return result;
-    }, [
-      category,
-      search,
-      occasion,
-      forWhom,
-      min,
-      max,
-      sort,
-    ]);
-
-  /* ======================================================
-     SELECT DATA
-  ====================================================== */
-
-  const apiProducts =
-    Array.isArray(
-      apiData?.products
-    )
-      ? apiData.products
-      : [];
-
-  const products =
-    apiProducts.length
-      ? apiProducts
-      : fallbackFiltered;
-
-  const total =
-    apiProducts.length
-      ? apiData?.total ||
-        apiProducts.length
-      : fallbackFiltered.length;
-
-  const totalPages =
-    apiProducts.length
-      ? apiData?.pages || 1
-      : 1;
+  const products = invalidPrice || isError ? [] : (apiData?.products ?? []);
+  const total = invalidPrice || isError ? 0 : (apiData?.total ?? 0);
+  const totalPages = invalidPrice || isError ? 0 : (apiData?.pages ?? 0);
 
   const activeFilters =
     Boolean(
@@ -444,7 +276,7 @@ export default function CollectionsPage() {
 
                 <span>
                   <Gem size={14} />
-                  {total} Designs
+                  {isLoading || isError || invalidPrice ? "—" : total} Designs
                 </span>
 
                 <span>
@@ -825,7 +657,7 @@ export default function CollectionsPage() {
                   <span className="zcl-results">
 
                     <strong>
-                      {total}
+                      {isLoading || isError || invalidPrice ? "—" : total}
                     </strong>
 
                     {' '}
@@ -1014,8 +846,22 @@ export default function CollectionsPage() {
 
               {/* PRODUCTS */}
 
-              {isLoading &&
-              !products.length ? (
+              {invalidPrice ? (
+                <div className="zcl-empty" role="alert">
+                  <h2>Invalid price range</h2>
+                  <p>Enter non-negative prices with minimum no greater than maximum.</p>
+                  <button type="button" onClick={clearFilters}>CLEAR FILTERS</button>
+                </div>
+              ) : isError ? (
+                <div className="zcl-empty" role="alert">
+                  <h2>Unable to load collections</h2>
+                  <p>Please try again. Live product information is temporarily unavailable.</p>
+                  <button type="button" disabled={isFetching} onClick={() => refetch()}>
+                    {isFetching ? 'LOADING…' : 'TRY AGAIN'}
+                  </button>
+                  <button type="button" onClick={clearFilters}>CLEAR FILTERS</button>
+                </div>
+              ) : isLoading ? (
 
                 <ProductGridSkeleton
                   count={12}
@@ -1090,18 +936,10 @@ export default function CollectionsPage() {
 
                 <div className="zcl-pagination">
 
-                  {Array.from({
-                    length:
-                      totalPages,
-                  }).map(
+                  {Array.from(new Set([1, ...Array.from({ length: Math.min(5, totalPages) }, (_, i) => Math.min(Math.max(1, page - 2), Math.max(1, totalPages - 4)) + i), totalPages])).map(
                     (
-                      _,
-                      index
+                      pageNumber
                     ) => {
-
-                      const pageNumber =
-                        index +
-                        1;
 
                       return (
 
